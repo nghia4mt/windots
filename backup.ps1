@@ -38,6 +38,21 @@ $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($Destination)) {
     $Destination = Join-Path $PSScriptRoot 'config'
 }
+else {
+    # Relative destinations resolve against the repo, not the current directory.
+    $Destination = if ([IO.Path]::IsPathRooted($Destination)) {
+        [IO.Path]::GetFullPath($Destination)
+    }
+    else {
+        [IO.Path]::GetFullPath((Join-Path $PSScriptRoot $Destination))
+    }
+}
+
+# -Mirror deletes files that are not in the source, so it must stay inside the
+# repository: pointing it at the live profile folder would delete real files.
+if ($Mirror -and -not $Destination.StartsWith([IO.Path]::GetFullPath($PSScriptRoot), [StringComparison]::OrdinalIgnoreCase)) {
+    throw "-Mirror only works with a destination inside the repository; got '$Destination'."
+}
 
 function Write-Info {
     param([Parameter(Mandatory)][string] $Message)
@@ -71,6 +86,7 @@ Write-Host "target: $Destination"
 
 $total = 0
 $changed = 0
+$failed = 0
 
 foreach ($name in $sources.Keys) {
     $source = $sources[$name]
@@ -99,35 +115,51 @@ foreach ($name in $sources.Keys) {
 
         $total++
 
-        if (Test-Path -LiteralPath $destPath) {
-            $a = (Get-FileHash -LiteralPath $destPath -Algorithm SHA256).Hash
-            $b = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
-            if ($a -eq $b) {
-                Write-Ok "$relative unchanged"
-                continue
+        try {
+            if (Test-Path -LiteralPath $destPath) {
+                $a = (Get-FileHash -LiteralPath $destPath -Algorithm SHA256).Hash
+                $b = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+                if ($a -eq $b) {
+                    Write-Ok "$relative unchanged"
+                    continue
+                }
             }
-        }
 
-        Copy-Item -LiteralPath $file.FullName -Destination $destPath -Force
-        Write-Ok "$relative updated"
-        $changed++
+            Copy-Item -LiteralPath $file.FullName -Destination $destPath -Force
+            Write-Ok "$relative updated"
+            $changed++
+        }
+        catch {
+            $failed++
+            Write-Warn "$relative not copied: $($_.Exception.Message)"
+        }
     }
 
     if ($Mirror) {
         $stale = Get-ChildItem -LiteralPath $target -File -Recurse |
+            Where-Object { $_.Name -notmatch $skipPattern } |
             ForEach-Object { $_.FullName.Substring($target.Length).TrimStart('\') } |
             Where-Object { $seen -notcontains $_ }
 
         foreach ($relative in $stale) {
-            Remove-Item -LiteralPath (Join-Path $target $relative) -Force
-            Write-Warn "$relative removed (not on this machine)"
-            $changed++
+            try {
+                Remove-Item -LiteralPath (Join-Path $target $relative) -Force
+                Write-Warn "$relative removed (not on this machine)"
+                $changed++
+            }
+            catch {
+                $failed++
+                Write-Warn "$relative could not be removed: $($_.Exception.Message)"
+            }
         }
     }
 }
 
 Write-Host ''
 Write-Host "$total file(s) checked, $changed change(s)." -ForegroundColor Cyan
+if ($failed -gt 0) {
+    Write-Host "$failed item(s) failed; see the warnings above." -ForegroundColor Yellow
+}
 if ($changed -gt 0) {
     Write-Host 'Commit/push the config folder so the snapshot follows you to the next machine.' -ForegroundColor Cyan
 }

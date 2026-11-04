@@ -11,6 +11,9 @@
     Notepad, Paint, Photos, Camera, Snipping Tool, Clock, Sticky Notes) are
     protected and are never touched.
 
+    When run as administrator, app removal uses -AllUsers: the listed apps are
+    removed for every account on the PC, not only the current user.
+
     Nothing is removed by default that you cannot get back from the Store.
 
 .PARAMETER DryRun
@@ -36,9 +39,11 @@
     directly instead.
 
 .PARAMETER RemoveEdgeProfile
-    Also delete the current user's Edge browsing data (bookmarks, passwords,
-    history, cookies) from %LOCALAPPDATA%\Microsoft\Edge, plus leftover Edge
-    update/profile folders. Cannot be undone.
+    Delete Microsoft Edge browsing data, with or without -RemoveEdge (on its
+    own, Edge itself is kept). Wipes %LOCALAPPDATA%\Microsoft\Edge (bookmarks,
+    passwords, history, cookies, cache), %APPDATA%\Microsoft\Edge, the
+    %LOCALAPPDATA%\Microsoft\EdgeUpdate folder (downloaded updates and
+    LocalState), and the legacy Edge MSIX package data. Cannot be undone.
 
 .PARAMETER DisableCopilot
     Hide Copilot (policy + taskbar button).
@@ -172,9 +177,7 @@ $XboxApps = @(
     'Microsoft.XboxApp'
     'Microsoft.XboxGamingOverlay'
     'Microsoft.XboxGameOverlay'
-    'Microsoft.XboxIdentityProvider'
     'Microsoft.XboxSpeechToTextOverlay'
-    'Microsoft.Xbox.TCUI'
 )
 
 $PhoneLinkApps = @(
@@ -207,6 +210,10 @@ $Protected = @(
     'Microsoft.WindowsNotepad'
     'Microsoft.WindowsAlarms'
     'Microsoft.MicrosoftStickyNotes'
+    # Store sign-in/purchases and many games depend on these, so -IncludeXbox
+    # and -All must never remove them.
+    'Microsoft.XboxIdentityProvider'
+    'Microsoft.Xbox.TCUI'
     'Microsoft.WindowsSoundRecorder'
     'Microsoft.SecHealthUI'
     'Microsoft.Windows.Search'
@@ -286,11 +293,17 @@ function Set-RegistryValue {
         return
     }
 
-    if (-not (Test-Path -LiteralPath $Path)) {
-        New-Item -Path $Path -Force | Out-Null
+    try {
+        if (-not (Test-Path -LiteralPath $Path)) {
+            New-Item -Path $Path -Force -ErrorAction Stop | Out-Null
+        }
+        New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction Stop | Out-Null
+        Write-Info "set $Name = $Value"
     }
-    New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force | Out-Null
-    Write-Info "set $Name = $Value"
+    catch {
+        Write-Warn "cannot set $Path\$Name = $Value : $($_.Exception.Message)"
+        $script:failed++
+    }
 }
 
 # ---------------------------------------------------------------- state
@@ -314,6 +327,7 @@ function Invoke-AppRemoval {
         }
 
         $found = $false
+        $queryFailed = $false
 
         # 1. package installed for the current user / all users
         $packages = @()
@@ -326,11 +340,17 @@ function Invoke-AppRemoval {
             }
         }
         catch {
-            $packages = @()
+            $queryFailed = $true
+            Write-Warn "cannot query ${name}: $($_.Exception.Message)"
+            $script:failed++
         }
 
         foreach ($package in $packages) {
             $found = $true
+            if (Test-Protected $package.Name) {
+                Write-Skip "$($package.Name) (protected)"
+                continue
+            }
             if ($DryRun) {
                 Write-Plan "would remove $($package.PackageFullName)"
                 continue
@@ -376,7 +396,7 @@ function Invoke-AppRemoval {
             }
         }
 
-        if (-not $found) { Write-Skip "$name (not installed)" }
+        if (-not $found -and -not $queryFailed) { Write-Skip "$name (not installed)" }
     }
 }
 
@@ -504,13 +524,14 @@ function Disable-EdgeReinstall {
 }
 
 function Test-EdgeInstalled {
-    foreach ($root in @(
-            (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge'),
-            (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeCore'),
-            (Join-Path $env:ProgramFiles 'Microsoft\Edge'),
-            (Join-Path $env:ProgramFiles 'Microsoft\EdgeCore')
-        )) {
-        if ($root -and (Test-Path -LiteralPath $root)) { return $true }
+    $roots = @()
+    foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+        if ([string]::IsNullOrWhiteSpace($base)) { continue }
+        $roots += Join-Path $base 'Microsoft\Edge'
+        $roots += Join-Path $base 'Microsoft\EdgeCore'
+    }
+    foreach ($root in $roots) {
+        if (Test-Path -LiteralPath $root) { return $true }
     }
     return [bool](Get-EdgeSetupPath)
 }
@@ -520,6 +541,11 @@ function Remove-EdgeManually {
     # exit code 93 = region policy, exit code 532 = caller not allow-listed.
     # Remove the browser files/registrations directly; EdgeWebView and
     # EdgeUpdate are kept so WebView2 apps and updates keep working.
+    if ($DryRun) {
+        Write-Plan 'would remove Edge files and registrations directly'
+        return
+    }
+
     Write-Info 'removing Edge files and registrations directly'
 
     $service = Get-Service -Name 'MicrosoftEdgeElevationService' -ErrorAction SilentlyContinue
@@ -529,13 +555,14 @@ function Remove-EdgeManually {
         Write-Info 'removed orphan MicrosoftEdgeElevationService'
     }
 
-    foreach ($root in @(
-            (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge'),
-            (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeCore'),
-            (Join-Path $env:ProgramFiles 'Microsoft\Edge'),
-            (Join-Path $env:ProgramFiles 'Microsoft\EdgeCore')
-        )) {
-        if (-not $root -or -not (Test-Path -LiteralPath $root)) { continue }
+    $roots = @()
+    foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+        if ([string]::IsNullOrWhiteSpace($base)) { continue }
+        $roots += Join-Path $base 'Microsoft\Edge'
+        $roots += Join-Path $base 'Microsoft\EdgeCore'
+    }
+    foreach ($root in $roots) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
 
         & takeown.exe /f $root /r /d y | Out-Null
         & icacls.exe $root /grant 'Administrators:(F)' /t /c | Out-Null
@@ -576,7 +603,11 @@ function Remove-EdgeManually {
         }
     }
 
-    if (-not (Test-Path -LiteralPath (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'))) {
+    $webViewRoot = $null
+    if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
+        $webViewRoot = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'
+    }
+    if (-not $webViewRoot -or -not (Test-Path -LiteralPath $webViewRoot)) {
         Write-Warn 'Edge WebView2 runtime is missing; reinstall Microsoft.EdgeWebView2Runtime'
     }
     else {
@@ -587,7 +618,11 @@ function Remove-EdgeManually {
 function Remove-MicrosoftEdge {
     Write-Info 'keeping Microsoft Edge WebView2 (widgets, Store and Office apps depend on it)'
 
-    Invoke-AppRemoval $EdgeApps
+    # The Edge MSIX package and its data go together: only remove it when the
+    # profile is being wiped. Desktop Edge is still removed below.
+    if ($RemoveEdgeProfile) {
+        Invoke-AppRemoval $EdgeApps
+    }
 
     if (-not (Test-EdgeInstalled)) {
         Write-Skip 'Microsoft Edge (desktop) is not installed'
@@ -647,17 +682,23 @@ if ($DryRun) {
 elseif (-not $script:IsAdmin) {
     Write-Warn 'not elevated: per-user apps only, provisioned copies stay. Re-run as admin for a full cleanup.'
 }
+else {
+    Write-Warn 'elevated: apps are removed with -AllUsers, so every account on this PC is affected.'
+}
 
 if ($script:IsAdmin) {
     # Read provisioned packages once (one roundtrip instead of one per app).
     try {
         foreach ($provisionedPackage in (Get-AppxProvisionedPackage -Online -ErrorAction Stop)) {
-            $displayName = $provisionedPackage.DisplayName
-            if ([string]::IsNullOrEmpty($displayName)) { continue }
-            if (-not $script:Provisioned.ContainsKey($displayName)) {
-                $script:Provisioned[$displayName] = @()
+            # Index by package identity, e.g. Microsoft.BingNews, because the
+            # removal lists use identities while PackageName also carries the
+            # publisher hash and DisplayName is localized.
+            $identity = ($provisionedPackage.PackageName -split '_')[0]
+            if ([string]::IsNullOrEmpty($identity)) { continue }
+            if (-not $script:Provisioned.ContainsKey($identity)) {
+                $script:Provisioned[$identity] = @()
             }
-            $script:Provisioned[$displayName] += $provisionedPackage
+            $script:Provisioned[$identity] += $provisionedPackage
         }
     }
     catch {
@@ -699,6 +740,12 @@ if ($RemoveEdge) {
     Write-Step 'Uninstalling Microsoft Edge (WebView2 is kept)'
     Remove-MicrosoftEdge
 }
+elseif ($RemoveEdgeProfile) {
+    # -RemoveEdgeProfile works on its own: wipe the data, keep Edge.
+    Write-Step 'Removing Edge profile data (Edge itself is kept)'
+    Write-Warn 'Edge is kept; only its browsing data is deleted.'
+    Remove-EdgeProfileData
+}
 
 if ($DisableCopilot) {
     Write-Step 'Disabling Copilot'
@@ -729,3 +776,6 @@ else {
     }
     Write-Host '    sign out / restart to finish applying.' -ForegroundColor Cyan
 }
+
+# Failures mean work was left undone (app in use, blocked registry write, ...).
+if (-not $DryRun -and $script:failed -gt 0) { exit 1 }

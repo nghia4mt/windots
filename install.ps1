@@ -115,7 +115,7 @@ if (-not $Apps -or $Apps.Count -eq 0) {
     $Apps = $DefaultApps
 }
 else {
-    $Apps = $Apps | ForEach-Object { $_ -split ',' } | Where-Object { $_ }
+    $Apps = $Apps | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }
 }
 
 # ---------------------------------------------------------------- helpers
@@ -262,7 +262,6 @@ function Repair-UserEnvironment {
         }
 
         [Environment]::SetEnvironmentVariable($name, $null, 'User')
-        Remove-ItemProperty -Path 'HKCU:\Environment' -Name $name -ErrorAction SilentlyContinue
         Remove-Item -Path "Env:$name" -ErrorAction SilentlyContinue
         Write-Info "removed stale $name=$value"
         $removed++
@@ -302,8 +301,17 @@ function Install-Scoop {
 
     Write-Info 'downloading and running https://get.scoop.sh ...'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $installer = Invoke-RestMethod -Uri 'https://get.scoop.sh' -UseBasicParsing
-    Invoke-Expression $installer
+    # Run the installer as its own script instead of Invoke-Expression: a throw
+    # or exit inside it then cannot clobber this script's variables or abort the
+    # bootstrap half-way.
+    $installer = Join-Path $env:TEMP ('windots-scoop-{0}.ps1' -f [guid]::NewGuid().ToString('N'))
+    try {
+        Invoke-WebRequest -Uri 'https://get.scoop.sh' -OutFile $installer -UseBasicParsing
+        & $installer
+    }
+    finally {
+        if (Test-PathExists $installer) { Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue }
+    }
 
     if (-not (Test-ScoopInstalled)) {
         throw "Scoop installation failed: '$ScoopScript' was not created."
@@ -349,8 +357,7 @@ function Install-ScoopApp {
     & $ScoopScript install $App
 
     if (-not (Test-ScoopAppInstalled $App)) {
-        Write-Fail "$name did not install correctly"
-        return
+        throw "$name did not install correctly"
     }
     Write-Ok "$name installed"
 }
@@ -369,6 +376,16 @@ function Test-SystemChrome {
     return $false
 }
 
+function Get-RequiredBuckets {
+    # Buckets come from the app list itself, so an `-Apps` entry from another
+    # bucket works without editing $Buckets.
+    $required = @($Buckets)
+    foreach ($app in $Apps) {
+        if ($app -match '^([^/]+)/') { $required += $Matches[1] }
+    }
+    return ($required | Select-Object -Unique)
+}
+
 function Install-AppList {
     $failures = @()
 
@@ -379,7 +396,7 @@ function Install-AppList {
         catch { Write-Fail "prerequisite $prerequisite`: $($_.Exception.Message)" }
     }
 
-    foreach ($bucket in $Buckets) {
+    foreach ($bucket in (Get-RequiredBuckets)) {
         try { Add-ScoopBucket $bucket }
         catch { $failures += $bucket; Write-Fail $_.Exception.Message }
     }
@@ -402,31 +419,77 @@ function Install-AppList {
 function Get-WindowsArch {
     $arch = $env:PROCESSOR_ARCHITEW6432
     if ([string]::IsNullOrWhiteSpace($arch)) { $arch = $env:PROCESSOR_ARCHITECTURE }
-    if ($arch -eq 'ARM64') { return 'arm64' }
-    return 'x64'
+    switch ($arch) {
+        'ARM64' { return 'arm64' }
+        'x86'   { return 'x86' }
+        default { return 'x64' }
+    }
 }
 
 function Get-DshInstalledVersion {
     if (-not (Test-PathExists $DshExe)) { return $null }
 
     $version = (Get-Item -LiteralPath $DshExe).VersionInfo.FileVersion
-    if ([string]::IsNullOrWhiteSpace($version)) { return 'unknown' }
+    # No readable version means a broken install: report "not installed" so the
+    # bootstrap repairs it instead of skipping it forever.
+    if ([string]::IsNullOrWhiteSpace($version)) { return $null }
     return $version.Trim()
 }
 
-function ConvertFrom-DshFeed {
-    # nightly.yml is electron-builder's generic update feed: the release
-    # version, the installer URL and its SHA-512. Both keys use YAML's folded
-    # ">-" style, so this parses the two values it needs instead of pulling in
-    # a YAML dependency.
+function Get-DshFeedValue {
+    # The update feed is YAML: flat "key: value" lines, sometimes folded
+    # ("key: >-" with the value indented on the following lines). Returns the
+    # first value seen for each key; list items ("- key: value") are included.
     param([Parameter(Mandatory)][string] $Content)
 
-    $version = [regex]::Match($Content, '(?m)^version:\s*(\S+)').Groups[1].Value
-    $url     = [regex]::Match($Content, 'https://download\.deepseek\.com/dsh-desk/bin/\S+\.exe').Value
-    $sha512  = [regex]::Match($Content, 'sha512:\s*>-\s*([A-Za-z0-9+/=]{40,})').Groups[1].Value
+    $values = @{}
+    $lines  = $Content -split '\r?\n'
 
-    if (-not $version -or -not $url) {
-        throw 'the update feed has no version/installer URL'
+    for ($i = 0; $i -lt $lines.Length; $i++) {
+        if ($lines[$i] -notmatch '^\s*(?:-\s*)?([A-Za-z0-9_-]+):\s*(.*)$') { continue }
+
+        $key   = $Matches[1]
+        $value = $Matches[2].Trim()
+
+        if ($value -match '^[>|][-+]?$' -or $value -eq '') {
+            $parts = @()
+            $j = $i + 1
+            while ($j -lt $lines.Length -and $lines[$j] -match '^\s+\S') {
+                $parts += $lines[$j].Trim()
+                $j++
+            }
+            $value = ($parts -join '')
+            $i = $j - 1
+        }
+
+        if ($value -ne '' -and -not $values.ContainsKey($key)) { $values[$key] = $value }
+    }
+
+    return $values
+}
+
+function ConvertFrom-DshFeed {
+    param([Parameter(Mandatory)][string] $Content)
+
+    $values  = Get-DshFeedValue -Content $Content
+    $version = if ($values.ContainsKey('version')) { $values['version'] } else { '' }
+    $url     = if ($values.ContainsKey('path')) { $values['path'] } elseif ($values.ContainsKey('url')) { $values['url'] } else { '' }
+    $sha512  = if ($values.ContainsKey('sha512')) { $values['sha512'] } else { '' }
+
+    if (-not $version) { throw 'the update feed has no version' }
+    if ($version -notmatch '^[0-9][0-9A-Za-z.+-]*$') {
+        throw "the update feed has an unexpected version: '$version'"
+    }
+    if (-not $url) { throw 'the update feed has no installer URL' }
+
+    $url = $url.Trim('"', "'") -replace ' ', '%20'
+    if ($url -notmatch '^[A-Za-z][A-Za-z0-9+.-]*://') {
+        # electron-builder feeds may publish only the file name; resolve it
+        # against the feed address.
+        $url = [Uri]::new([Uri]$DshFeed, $url).AbsoluteUri
+    }
+    if ($sha512 -and $sha512 -notmatch '^[A-Za-z0-9+/]{86}==$') {
+        throw "the update feed has a malformed SHA-512: '$sha512'"
     }
 
     return [pscustomobject]@{
@@ -442,6 +505,19 @@ function Get-DshRelease {
     return ConvertFrom-DshFeed -Content $response.Content
 }
 
+function Convert-HexToBase64 {
+    # [Convert]::FromHexString only exists from .NET 5 / PS 7.1, so the digest
+    # is converted by hand to keep the check working on every supported PS 7.
+    param([Parameter(Mandatory)][string] $Hex)
+
+    if ($Hex.Length % 2 -ne 0) { throw 'invalid hex digest length' }
+    $bytes = [byte[]]::new($Hex.Length / 2)
+    for ($i = 0; $i -lt $bytes.Length; $i++) {
+        $bytes[$i] = [Convert]::ToByte($Hex.Substring($i * 2, 2), 16)
+    }
+    return [Convert]::ToBase64String($bytes)
+}
+
 function Test-FileSha512 {
     param(
         [Parameter(Mandatory)][string] $Path,
@@ -449,7 +525,7 @@ function Test-FileSha512 {
     )
 
     $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA512).Hash
-    return ([Convert]::ToBase64String([Convert]::FromHexString($hash)) -eq $Sha512)
+    return ((Convert-HexToBase64 -Hex $hash) -ceq $Sha512)
 }
 
 function Install-DeepSeekHarness {
@@ -476,7 +552,9 @@ function Install-DeepSeekHarness {
         return
     }
 
-    $installer = Join-Path $env:TEMP "deepseek-harness-$($release.Version)-win-x64.exe"
+    # Random suffix next to the version: the version comes from the network, so
+    # it must not be able to steer the temp path anywhere else.
+    $installer = Join-Path $env:TEMP ("deepseek-harness-{0}-win-x64-{1}.exe" -f $release.Version, [guid]::NewGuid().ToString('N'))
 
     try {
         Write-Info "downloading DeepSeek Harness $($release.Version) (~290 MB) ..."
@@ -492,7 +570,10 @@ function Install-DeepSeekHarness {
         }
 
         Write-Info 'installing DeepSeek Harness (silent, per-user) ...'
-        Start-Process -FilePath $installer -ArgumentList '/S' -Wait
+        $process = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+        if ($process -and $process.ExitCode -ne 0) {
+            throw "the installer exited with code $($process.ExitCode)"
+        }
     }
     catch {
         Write-Fail "DeepSeek Harness: $($_.Exception.Message)"
@@ -562,6 +643,7 @@ function Restore-PowerShellConfig {
     }
 
     $restored = 0
+    $failed   = 0
 
     foreach ($name in $targets.Keys) {
         $source = Join-Path $ConfigRoot $name
@@ -578,37 +660,50 @@ function Restore-PowerShellConfig {
             $destinationDir = Split-Path -Parent $destination
             if ($destinationDir) { New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null }
 
-            if ($SymlinkConfig) {
-                if (Test-PathExists $destination) { Remove-Item -LiteralPath $destination -Force }
-                try {
-                    New-Item -ItemType SymbolicLink -Path $destination -Target $file.FullName -Force | Out-Null
-                    Write-Ok "linked $relative"
-                    $restored++
+            try {
+                $exists = Test-PathExists $destination
+
+                if ($exists -and (Test-FileEqual $destination $file.FullName)) {
+                    Write-Ok "$relative up to date"
                     continue
                 }
-                catch {
-                    Write-Warn "cannot link $relative ($($_.Exception.Message)); copying instead"
+
+                # Save the live file before replacing it in both modes: a failed
+                # symlink must never leave the user without the original.
+                if ($exists) {
+                    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+                    $backup = "$destination.bak.$stamp"
+                    Copy-Item -LiteralPath $destination -Destination $backup -Force
+                    Write-Warn "existing $relative saved as $(Split-Path -Leaf $backup)"
                 }
-            }
 
-            if ((Test-PathExists $destination) -and (Test-FileEqual $destination $file.FullName)) {
-                Write-Ok "$relative up to date"
-                continue
-            }
+                if ($SymlinkConfig) {
+                    if ($exists) { Remove-Item -LiteralPath $destination -Force }
+                    try {
+                        New-Item -ItemType SymbolicLink -Path $destination -Target $file.FullName -Force | Out-Null
+                        Write-Ok "linked $relative"
+                        $restored++
+                        continue
+                    }
+                    catch {
+                        Write-Warn "cannot link $relative ($($_.Exception.Message)); copying instead"
+                    }
+                }
 
-            if (Test-PathExists $destination) {
-                $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-                $backup = "$destination.bak.$stamp"
-                Copy-Item -LiteralPath $destination -Destination $backup -Force
-                Write-Warn "existing $relative saved as $(Split-Path -Leaf $backup)"
+                Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
+                Write-Ok "$relative restored"
+                $restored++
             }
-
-            Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
-            Write-Ok "$relative restored"
-            $restored++
+            catch {
+                $failed++
+                Write-Fail "${relative}: $($_.Exception.Message)"
+            }
         }
     }
 
+    if ($failed -gt 0) {
+        Write-Warn "$failed file(s) could not be restored; re-run this script to retry them."
+    }
     Write-Info "$restored file(s) restored"
 }
 
