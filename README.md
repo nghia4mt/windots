@@ -1,81 +1,77 @@
 # windots
 
-Bộ script tự động dựng lại môi trường Windows sau khi cài lại máy: cài **Scoop**, cài các app hằng ngày (Sublime Text 4, Node.js, VS Code, Google Chrome, Python, Telegram Desktop, Discord, DeepSeek Harness...), khôi phục cấu hình PowerShell và dọn app rác của Windows 11.
+Script dựng lại môi trường Windows sau khi cài lại máy: cài Scoop và các app dùng hằng ngày, khôi phục cấu hình PowerShell 7, dọn app rác có sẵn của Windows 11. Chạy lại nhiều lần không hỏng gì.
 
 ## Cấu trúc
 
 ```
 windots/
-├─ install.ps1      # chạy trên máy mới: cài Scoop + apps + khôi phục cấu hình
-├─ backup.ps1       # chạy trên máy hiện tại: chụp cấu hình PowerShell vào .\config
+├─ install.ps1      # máy mới: cài Scoop + app + khôi phục cấu hình
+├─ backup.ps1       # máy đang dùng: chụp cấu hình PowerShell vào .\config
 ├─ debloat-app.ps1  # dọn app rác cài sẵn của Windows 11
 ├─ debloat.cmd      # double-click: tự tìm pwsh, xin quyền admin rồi chạy debloat
 ├─ config/
-│  └─ PowerShell/            # PowerShell 7 -> %USERPROFILE%\Documents\PowerShell
+│  └─ PowerShell/            # copy vào %USERPROFILE%\Documents\PowerShell
 │     ├─ Microsoft.PowerShell_profile.ps1
 │     └─ powershell.config.json
+├─ CHANGELOG.md
 └─ README.md
 ```
 
-## 1. Sao lưu cấu hình hiện tại (máy đang dùng)
+## 1. Sao lưu cấu hình
 
 ```powershell
 .\backup.ps1
 ```
 
-Script copy toàn bộ file trong `Documents\PowerShell` (PowerShell 7) vào thư mục `config\` của project (bỏ qua file `*.bak*`, `*.log`, `*.tmp`). Cấu hình Windows PowerShell 5.1 không còn được dùng.
+Script copy các file trong `Documents\PowerShell` (PowerShell 7) vào `config\`, bỏ qua `*.bak*`, `*.log`, `*.tmp`. Windows PowerShell 5.1 không còn được dùng.
 
-- `.\backup.ps1 -Mirror` : xoá luôn file trong `config\` mà trên máy đã không còn, để repo luôn khớp máy.
-- `.\backup.ps1 -Destination D:\path` : lưu sang thư mục khác.
+- `-Mirror`: xoá luôn file trong `config\` mà trên máy đã không còn, để repo khớp với máy. `-Mirror` chỉ chạy khi đích nằm trong repo, tránh xoá nhầm file ở nơi khác.
+- `-Destination D:\path`: lưu sang thư mục khác; đường dẫn tương đối được tính từ thư mục repo.
 
-Sau đó commit/push thư mục này (hoặc copy sang USB/OneDrive) để dùng cho lần cài lại.
+Sau đó commit/push (hoặc copy sang USB/OneDrive) để dùng lại khi cài máy mới.
 
 ## 2. Dựng máy mới
 
-Mở **PowerShell 7** (không chạy bằng "Run as administrator" — Scoop cài theo user và sẽ từ chối nếu elevated). Script chỉ hỗ trợ PowerShell 7 (đã test với 7.6.9), không dùng Windows PowerShell 5.1:
+Mở PowerShell 7 bình thường, **không** chạy "Run as administrator": Scoop cài theo user và sẽ từ chối khi cửa sổ elevated.
 
 ```powershell
 pwsh -File .\install.ps1
 ```
 
-Script làm theo thứ tự, và **chạy lại nhiều lần vẫn an toàn** (idempotent):
+Script chạy theo thứ tự:
 
-1. Dọn **user PATH** và các biến môi trường dev còn trỏ tới profile cũ/máy cũ (ví dụ `C:\Users\<user-cu>\scoop\shims`, `JAVA_HOME`, `GHIDRA_INSTALL_DIR`) cùng các mục trùng — đây là nguyên nhân phổ biến của lỗi *"The system cannot find the path specified."*.
-2. Cài Scoop (`https://get.scoop.sh`), đặt ExecutionPolicy `RemoteSigned` cho user.
-3. Thêm bucket `extras`, `nerd-fonts`.
-4. Cài danh sách app trong `$DefaultApps` của `install.ps1`:
-   - `sublime-text` (Sublime Text 4)
-   - `nodejs-lts` (kèm npm)
-   - `vscode` (lệnh `code`)
-   - `googlechrome` (Google Chrome stable)
-   - `python`
-   - `telegram` (Telegram Desktop, bản Scoop portable — giữ `tdata` khi cập nhật)
-   - `discord` (Discord, bản portable — giữ `data`/`log` khi cập nhật)
-   - DeepSeek **Harness** (desktop, tải từ download.deepseek.com) + tạo shim lệnh `dsh` trong `~\.local\bin`
+1. Dọn user PATH và các biến môi trường dev (`JAVA_HOME`, `GHIDRA_INSTALL_DIR`, `NVM_HOME`...) nếu trỏ tới đường dẫn không còn tồn tại, đồng thời bỏ các mục trùng. Đây là nguyên nhân thường gặp của lỗi "The system cannot find the path specified.".
+2. Cài Scoop từ `https://get.scoop.sh` và đặt ExecutionPolicy `RemoteSigned` cho user.
+3. Thêm các bucket cần cho danh sách app (mặc định là `extras` và `nerd-fonts`; dùng `-Apps` với bucket khác thì script tự thêm bucket đó).
+4. Cài các app trong `$DefaultApps`:
+   - `sublime-text`, `nodejs-lts` (kèm npm), `vscode` (lệnh `code`), `googlechrome`, `python`
+   - `telegram`, `discord`: bản Scoop portable, giữ `tdata` và `data`/`log` khi cập nhật
    - git, 7zip, aria2, dark, lessmsi, innounp, scoop-search, scoop-completion, JetBrainsMono Nerd Font
-5. Khôi phục profile PowerShell 7 trong `config\` vào `Documents\PowerShell`. File đang có trên máy sẽ được sao lưu thành `*.bak.<thời-gian>` trước khi ghi đè.
+   - DeepSeek Harness: app desktop, cài bằng installer chính thức vì chưa có trên Scoop; kèm lệnh `dsh`
+5. Khôi phục profile trong `config\` vào `Documents\PowerShell`; file đang có được sao lưu thành `*.bak.<thời-gian>` trước khi ghi đè.
 
-> DeepSeek Harness **không cài qua Scoop** (Scoop không có manifest): script đọc feed cập nhật chính thức `https://download.deepseek.com/dsh-desk/feeds/win-x64/nightly.yml`, tải installer mới nhất, kiểm tra **SHA-512** rồi cài silent theo user (`/S`), sau đó tạo shim `dsh` trong `~\.local\bin` trỏ vào CLI đi kèm app. Máy đã có DeepSeek Harness thì bỏ qua (app tự cập nhật bằng electron-updater); hiện chỉ hỗ trợ win-x64.
+Với DeepSeek Harness, script đọc feed cập nhật chính thức của nhà phát hành, tải bản mới nhất, kiểm tra SHA-512 khi feed có công bố hash rồi cài silent theo user (`/S`). Sau đó script tạo `dsh.cmd` trong `~\.local\bin` trỏ vào CLI đi kèm app và thêm thư mục này vào PATH. Máy đã có app thì bỏ qua bước cài; hiện chỉ hỗ trợ win-x64.
 
-> `config\` hiện đã chứa bản chụp profile của máy này, nên có thể copy nguyên thư mục `windots` sang máy mới là dùng được ngay.
+Thư mục `config\` đã có bản chụp profile của máy này, nên copy nguyên thư mục `windots` sang máy mới là dùng được ngay.
 
 ### Tuỳ chọn
 
 | Tham số | Ý nghĩa |
 |---|---|
 | `-SkipScoop` | Không cài/kiểm tra Scoop |
-| `-SkipApps` | Không cài app (gồm cả DeepSeek Harness) |
+| `-SkipApps` | Không cài app, gồm cả DeepSeek Harness |
 | `-SkipConfig` | Không khôi phục cấu hình PowerShell |
-| `-SymlinkConfig` | Link profile tới file trong repo thay vì copy (sửa repo là máy đổi theo; cần Developer Mode hoặc quyền admin, nếu lỗi sẽ tự fallback sang copy) |
-| `-Apps main/git,extras/firefox` | Cài danh sách app khác thay cho danh sách mặc định |
+| `-SymlinkConfig` | Link profile tới file trong repo thay vì copy (sửa repo là máy đổi theo; cần Developer Mode hoặc quyền admin, lỗi thì tự fallback sang copy) |
+| `-Apps main/git,extras/firefox` | Cài danh sách app khác thay cho danh sách mặc định; bucket cần thiết được tự động thêm |
 
-Ví dụ chỉ muốn khôi phục cấu hình:
+Chỉ muốn khôi phục cấu hình:
 
 ```powershell
 .\install.ps1 -SkipScoop -SkipApps
 ```
 
-Ví dụ chỉ cài thêm vài app lẻ:
+Chỉ muốn cài thêm vài app lẻ:
 
 ```powershell
 .\install.ps1 -SkipScoop -SkipConfig -Apps "main/wget,extras/firefox"
@@ -83,9 +79,9 @@ Ví dụ chỉ cài thêm vài app lẻ:
 
 ## 3. Dọn app rác Windows 11 (debloat)
 
-Cách dễ nhất: **double-click `debloat.cmd`** — file này tự tìm PowerShell 7, xin quyền admin (UAC) và giữ cửa sổ mở để xem kết quả/lỗi.
+Cách dễ nhất là double-click `debloat.cmd`: file này tự tìm PowerShell 7, xin quyền admin qua UAC và giữ cửa sổ mở để xem kết quả hoặc lỗi.
 
-Hoặc mở **PowerShell 7 quyền admin** (`pwsh`, "Run as administrator") rồi chạy (để xoá cả bản provisioned, tránh app quay lại khi tạo user mới):
+Cũng có thể mở PowerShell 7 quyền admin rồi chạy trực tiếp; khi chạy elevated, script gỡ app bằng `-AllUsers` nên áp dụng cho mọi tài khoản trên máy và xoá cả bản provisioned, nhờ vậy app không quay lại khi tạo user mới:
 
 ```powershell
 # xem trước, không thay đổi gì
@@ -97,60 +93,62 @@ Hoặc mở **PowerShell 7 quyền admin** (`pwsh`, "Run as administrator") rồ
 # dọn sâu: Xbox, Phone Link, Copilot, Widgets, tìm kiếm Bing
 .\debloat-app.ps1 -All
 
-# kèm gỡ OneDrive + tạo restore point trước khi làm
+# kèm gỡ OneDrive và tạo restore point trước khi làm
 .\debloat-app.ps1 -All -RemoveOneDrive -CreateRestorePoint
 
-# gỡ Microsoft Edge (giữ WebView2) + chặn Edge tự cài lại
+# gỡ Microsoft Edge (giữ WebView2) và chặn Edge tự cài lại
 .\debloat-app.ps1 -RemoveEdge
 
-# gỡ Edge + xoá luôn bookmark/password/history
+# gỡ Edge và xoá luôn bookmark, password, history
 .\debloat-app.ps1 -RemoveEdge -RemoveEdgeProfile
 ```
 
-Có thể truyền tham số qua `debloat.cmd`:
+Truyền tham số qua `debloat.cmd` cũng được:
 
 ```powershell
 .\debloat.cmd -DryRun
 .\debloat.cmd -All -RemoveEdge
 ```
 
-> **Đừng** right-click `debloat-app.ps1` → "Run with PowerShell": Windows dùng Windows PowerShell 5.1, cửa sổ sẽ mở rồi đóng ngay (trông như "không có gì xảy ra"). Script giờ sẽ hiện cảnh báo và giữ cửa sổ 20 giây, nhưng cách đúng là dùng `debloat.cmd` hoặc `pwsh`.
+Đừng right-click `debloat-app.ps1` rồi chọn "Run with PowerShell": Windows sẽ chạy bằng Windows PowerShell 5.1 nên cửa sổ mở rồi đóng ngay, trông như không có gì xảy ra. Script có cảnh báo và giữ cửa sổ 20 giây, nhưng cách đúng là dùng `debloat.cmd` hoặc `pwsh`.
 
-Mặc định script xoá: Bing News/Weather/Finance/Sports/Travel, Get Help, Tips, Office Hub, Solitaire, 3D Viewer, Mixed Reality, Media Player cũ, Movies & TV, Feedback Hub, Maps, People, Skype, Teams (consumer), Clipchamp, Power Automate, To Do, Copilot, Outlook mới, Mail & Calendar, Cortana, Dev Home, Journal, Print3D, OneConnect, Spotify/Disney/TikTok cài sẵn...
+Mặc định script xoá: Bing News/Weather/Finance/Sports/Travel, Get Help, Tips, Office Hub, Solitaire, 3D Viewer, Mixed Reality, Media Player cũ, Movies & TV, Feedback Hub, Maps, People, Skype, Teams (consumer), Clipchamp, Power Automate, To Do, Copilot, Outlook mới, Mail & Calendar, Cortana, Dev Home, Journal, Print3D, OneConnect, và vài app cài sẵn như Spotify/Disney/TikTok.
 
 | Tham số | Ý nghĩa |
 |---|---|
-| `-DryRun` | Chỉ liệt kê, không xoá/không sửa registry |
+| `-DryRun` | Chỉ liệt kê, không xoá và không sửa registry |
 | `-IncludeXbox` | Xoá nhóm Xbox/Gaming |
 | `-IncludePhoneLink` | Xoá Phone Link |
-| `-RemoveOneDrive` | Gỡ OneDrive (không xoá dữ liệu trong thư mục OneDrive) |
-| `-RemoveEdge` | Gỡ Microsoft Edge, xoá shortcut và chặn Edge Update/Windows Update cài lại. **Giữ nguyên Edge WebView2** (và vẫn bật cập nhật cho WebView2); dữ liệu duyệt web trong `%LOCALAPPDATA%\Microsoft\Edge` được giữ trừ khi dùng thêm `-RemoveEdgeProfile`. Cần admin. Trên Windows 11 24H2+ (Microsoft chặn gỡ Edge bằng command line), script tự chuyển sang xoá file/registry trực tiếp. |
-| `-RemoveEdgeProfile` | Xoá luôn dữ liệu duyệt web Edge của user hiện tại (bookmark, password, history, cookie) trong `%LOCALAPPDATA%\Microsoft\Edge` + thư mục Edge cũ. Không thể hoàn tác. |
+| `-RemoveOneDrive` | Gỡ OneDrive, không xoá dữ liệu trong thư mục OneDrive |
+| `-RemoveEdge` | Gỡ Microsoft Edge, xoá shortcut và đặt policy để Edge Update không cài lại. Giữ nguyên Edge WebView2 (vẫn nhận cập nhật); dữ liệu duyệt web trong `%LOCALAPPDATA%\Microsoft\Edge` được giữ trừ khi dùng thêm `-RemoveEdgeProfile`. Cần admin. |
+| `-RemoveEdgeProfile` | Xoá dữ liệu duyệt web Edge (bookmark, password, history, cookie, cache) trong `%LOCALAPPDATA%\Microsoft\Edge`, `%APPDATA%\Microsoft\Edge`, `EdgeUpdate`/`LocalState` và dữ liệu Edge MSIX cũ. Dùng được một mình (không cần `-RemoveEdge`), khi đó Edge vẫn được giữ. Không thể hoàn tác. |
 | `-DisableCopilot` / `-DisableWidgets` / `-DisableBingSearch` | Tắt Copilot / nút Widgets / tìm kiếm web trong Start |
 | `-CreateRestorePoint` | Tạo điểm khôi phục trước khi chạy |
-| `-All` | Bật Xbox + Phone Link + Copilot + Widgets + Bing (không gồm OneDrive và Edge) |
+| `-All` | Bật Xbox, Phone Link, Copilot, Widgets, Bing (không gồm OneDrive và Edge) |
 
-An toàn: các app hệ thống/cần thiết (Store, Terminal, Calculator, Notepad, Paint, Photos, Camera, Snipping Tool, Clock, Sticky Notes, runtime VC++/XAML) nằm trong danh sách `$Protected` nên **không bao giờ bị xoá**, kể cả khi bạn sửa danh sách.
+Với `-RemoveEdge`, script thử uninstaller chính thức trước (`setup.exe --uninstall --system-level`). Trên Windows 11 24H2 trở lên, Microsoft chặn lệnh này (exit code 93 hoặc 532) nên script tự xoá `Microsoft\Edge` và `Microsoft\EdgeCore`, registry và shortcut liên quan; không đụng `Microsoft\EdgeWebView` hay `Microsoft\EdgeUpdate`, đồng thời đặt policy trong `HKLM\SOFTWARE\Policies\Microsoft\EdgeUpdate` để Edge không quay lại. Policy này hiệu lực rõ nhất trên máy domain-joined; bản Windows feature update vẫn có thể cài lại Edge. WebView2 vẫn được giữ và vẫn cập nhật bình thường. Gói Edge MSIX chỉ bị gỡ khi dùng kèm `-RemoveEdgeProfile`; nếu không, dữ liệu duyệt web được giữ nguyên. Muốn cài lại Edge: xoá các giá trị `Install*`/`Update*` trong hai nhánh `HKLM\SOFTWARE\Policies\Microsoft\EdgeUpdate` và `HKLM\SOFTWARE\Microsoft\EdgeUpdate` (kể cả `WOW6432Node`), rồi chạy `winget install Microsoft.Edge`.
 
-> `-RemoveEdge` thử uninstaller chính thức trước (`setup.exe --uninstall --system-level`). Trên Windows 11 24H2+ / vùng ngoài EEA, Microsoft chặn lệnh này (exit code 93 hoặc 532), nên script tự xoá `Microsoft\Edge` + `Microsoft\EdgeCore`, registry và shortcut liên quan; **không đụng** `Microsoft\EdgeWebView` hay `Microsoft\EdgeUpdate`, và đặt policy `InstallDefault`/`Install{...}` trong `HKLM\SOFTWARE\Policies\Microsoft\EdgeUpdate` để Edge không quay lại. WebView2 (`{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`) được đặt `Install=1`, `Update=1` nên vẫn còn và vẫn cập nhật bình thường. Muốn cài lại Edge: xoá các giá trị `Install*`/`Update*` trong `HKLM\SOFTWARE\Policies\Microsoft\EdgeUpdate` và `HKLM\SOFTWARE\Microsoft\EdgeUpdate` (cùng nhánh `WOW6432Node`), rồi chạy `winget install Microsoft.Edge`.
+Các app hệ thống và cần thiết (Store, Terminal, Calculator, Notepad, Paint, Photos, Camera, Snipping Tool, Clock, Sticky Notes, runtime VC++/XAML) nằm trong danh sách `$Protected` nên không bao giờ bị xoá, kể cả khi bạn sửa danh sách app.
 
-> Script chỉ chạy bằng **PowerShell 7** (`pwsh`). Từ bản 7.6, PowerShell 7 nạp trực tiếp được module `Appx`/`Dism` nên `debloat-app.ps1` không còn tự khởi động lại trong Windows PowerShell 5.1 như trước.
+Script chỉ chạy bằng PowerShell 7. Nếu bị chạy bằng Windows PowerShell 5.1, script báo rõ và giữ cửa sổ lại thay vì đóng ngay.
 
-## 4. Thêm / bớt app
+## 4. Thêm hoặc bớt app
 
-Mở `install.ps1`, sửa mảng `$DefaultApps` (định dạng `<bucket>/<app>`), thêm bucket mới vào `$Buckets` nếu cần. Tên app tìm bằng:
+Mở `install.ps1`, sửa mảng `$DefaultApps` (định dạng `<bucket>/<app>`), thêm bucket mới vào `$Buckets` nếu cần. Tìm tên app bằng:
 
 ```powershell
 scoop search <tên-app>
 ```
 
-## 5. Quy trình Git (git flow)
+## 5. Quy trình Git
 
-- `main` — nhánh phát hành: chỉ nhận merge từ `release/*` / `hotfix/*`, mỗi bản có tag `vX.Y.Z`.
-- `develop` — nhánh tích hợp: nhận `feature/*` và merge ngược từ `release/*`.
-- `feature/<ten>` — tách từ `develop`, merge lại bằng `--no-ff`.
-- `release/<x.y.z>` — tách từ `develop` → merge vào `main` + tag → merge ngược vào `develop` → xoá nhánh.
-- `hotfix/<x.y.z>` — tách từ `main` → merge vào `main` + tag → merge vào `develop`.
+Quy ước làm việc:
+
+- `main`: nhánh phát hành, các bản phát hành merge từ `release/*` hoặc `hotfix/*`, mỗi bản có tag `vX.Y.Z`.
+- `develop`: nhánh tích hợp, nhận `feature/*` và merge ngược từ `release/*`.
+- `feature/<tên>`: tách từ `develop`, merge lại bằng `--no-ff`.
+- `release/<x.y.z>`: tách từ `develop`, merge vào `main` kèm tag, merge ngược vào `develop` rồi xoá nhánh.
+- `hotfix/<x.y.z>`: tách từ `main`, merge vào `main` kèm tag, rồi merge vào `develop`.
 
 ```bash
 git switch develop
@@ -166,8 +164,8 @@ Bản phát hành hiện tại: tag [`v1.2.0`](https://github.com/nghia4mt/windo
 
 ## Ghi chú
 
-- Sau khi chạy xong, **mở terminal mới** để nhận PATH mới (`code`, `python`, `node`, `dsh`, `subl`, `chrome`...).
-- Máy mới cần Internet; `install.ps1` không cần quyền admin, còn `debloat-app.ps1` nên chạy bằng admin.
-- Yêu cầu **PowerShell 7** (đã test với 7.6.9): `install.ps1`/`backup.ps1` dùng `#Requires -Version 7.0`; `debloat-app.ps1` kiểm tra phiên bản và báo rõ nếu bị chạy bằng Windows PowerShell 5.1. `debloat-app.ps1` nạp trực tiếp module `Appx`/`Dism` của Windows.
-- Cấu hình riêng của VS Code / Sublime / npm chưa nằm trong repo — chỉ cấu hình PowerShell. Muốn mang theo thì thêm đường dẫn vào `backup.ps1` / `install.ps1`.
-- Chạy `.\backup.ps1` mỗi khi chỉnh profile để repo luôn là bản mới nhất.
+- Sau khi chạy xong, mở terminal mới để nhận PATH mới (`code`, `python`, `node`, `dsh`, `subl`, `chrome`...).
+- Máy mới cần Internet. `install.ps1` không cần quyền admin, còn `debloat-app.ps1` nên chạy bằng admin.
+- Yêu cầu PowerShell 7 (đã test với 7.6.9): `install.ps1` và `backup.ps1` có `#Requires -Version 7.0`; `debloat-app.ps1` tự kiểm tra phiên bản.
+- Repo chỉ mang cấu hình PowerShell. Cấu hình riêng của VS Code, Sublime, npm... chưa nằm ở đây; muốn mang theo thì thêm đường dẫn vào `backup.ps1` và `install.ps1`.
+- Chạy `.\backup.ps1` mỗi khi sửa profile để repo luôn là bản mới nhất.

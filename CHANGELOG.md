@@ -5,6 +5,21 @@ Mọi thay đổi đáng chú ý của repo này được ghi ở đây.
 
 ## [Unreleased]
 
+### Changed
+
+- `README.md`: viết lại gọn hơn, bỏ các mô tả không còn đúng (git flow, SHA-512, phạm vi xoá Edge) và ghi rõ phạm vi của `-AllUsers`, `-Mirror`, `-RemoveEdgeProfile`.
+
+### Fixed
+
+- `install.ps1`: `-SymlinkConfig` không còn xoá mất profile gốc khi tạo symlink thất bại; file đang có luôn được sao lưu `*.bak.<thời-gian>` trước khi thay, và lỗi ở một file không dừng cả bước khôi phục.
+- `install.ps1`: đọc feed cập nhật chịu được URL tương đối hoặc có dấu cách; version lạ bị từ chối trước khi dùng làm tên file tạm; kiểm tra exit code của installer và dùng tên file tạm ngẫu nhiên.
+- `install.ps1`: chạy installer Scoop như một script riêng thay cho `Invoke-Expression`; bucket được suy ra từ danh sách app nên `-Apps` với bucket khác hoạt động; app cài lỗi được đưa vào danh sách thử lại.
+- `install.ps1`: kiểm tra SHA-512 chạy được trên mọi PowerShell 7 (không phụ thuộc `[Convert]::FromHexString`) và so sánh hash phân biệt chữ hoa/thường.
+- `backup.ps1`: `-Mirror` chỉ chạy khi đích nằm trong repo, tôn trọng các mẫu `*.bak*`/`*.log`/`*.tmp`; lỗi ở một file không làm hỏng cả bản snapshot; `-Destination` tương đối tính từ thư mục repo.
+- `debloat-app.ps1`: bản provisioned được tra theo đúng identity (trước đây hầu như không bị xoá), lỗi truy vấn Appx được báo thay vì coi là "not installed", và script trả exit code 1 khi còn việc chưa xử lý.
+- `debloat-app.ps1`: `-RemoveEdgeProfile` dùng được độc lập; gói Edge MSIX chỉ bị gỡ khi xoá dữ liệu, tránh mất bookmark/history ngoài ý muốn; `-IncludeXbox`/`-All` không còn gỡ `XboxIdentityProvider`/`Xbox.TCUI`; lỗi ghi registry không dừng cả script.
+- `debloat.cmd`: tham số có dấu cách được truyền đúng qua UAC và exit code phản ánh kết quả thật (kể cả khi UAC bị huỷ).
+
 ## [1.2.0] - 2026-11-04
 
 ### Added
