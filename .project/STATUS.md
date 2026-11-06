@@ -28,9 +28,29 @@
 | `Test-Path ~\Documents\deepseek-harness` | `False` (đã xoá 59 files / 2 520 770 bytes) |
 | `git diff --stat` | `.gitignore +3, CHANGELOG.md 11, README.md 25, install.ps1 280 (-235 net)` |
 
+## Lần chạy thật end-to-end (2026-11-06)
+
+`pwsh -NoProfile -File .\install.ps1` trên chính máy này — **không lỗi, exit 0**.
+
+| Bước | Kết quả |
+|---|---|
+| Repair PATH/env | `no stale entries` |
+| Remove-LegacyAgentInstall | `resetting opencode2 (2.2.5)` → `rebuilt the opencode v2 shims`; giữ `~\.local\bin` vì còn `firecrawl.cmd` (không phải của script) |
+| Buckets | `extras`, `nerd-fonts`, `versions`, `main` — already present |
+| App list (18 app) | tất cả `already installed`, gồm `opencode2` + `opencode2-desktop` |
+| Restore config | 0 file restored (đã up to date) |
+| Summary | `scoop, git, node, npm, python, code, chrome, subl, opencode` — hết `[ok]`, không còn `dsh` |
+
+Hậu kiểm: `opencode --version` → `v2.2.5` (shim sống sau `reset` → hotfix D6 đã được chứng minh),
+`~\Documents\deepseek-harness` → `False`, 28/28 Pester pass.
+
 ## Việc còn lại
 
-- **P1 (blocker ship)**: `tests/` và `.project/` chưa track trong git. Cần duyệt commit.
-- **P2**: `install.ps1` không có `-DryRun` → chưa chạy thử end-to-end trên máy sạch.
-- **P2**: `first_video/docs/PLUGINS_RESEARCH.md:78` và `first_video/.dsh/skills/` vẫn nhắc DSH (ngoài scope).
+- ~~P1: `tests/` và `.project/` chưa track~~ → đã commit `f36404b`.
+- ~~P2: chưa chạy end-to-end~~ → đã chạy, xem bảng trên.
+- ~~P2: `first_video` còn nhắc DSH~~ → đã xoá `.dsh/` (10 file, có twin hash-identical),
+  sửa `PLUGINS_RESEARCH.md:78`, `AGENTS.md:27`, `capcut-beat-edit/SKILL.md:117-119`.
 - **P3**: `'versions'` vừa khai trong `$Buckets` vừa được `Get-RequiredBuckets` suy ra từ `$DefaultApps` (hai nguồn sự thật).
+- **P3**: `.opencode/` trong `windots` vẫn untracked (project agents, ngoài scope).
+- **P3**: `first_video/docs/CAPCUT_RESOURCES.md:83` còn nhắc `.dsh\skills\` — là ghi chép lịch sử, cố ý giữ.
+- **P3**: `analysis\capcut_resources.json` còn đường dẫn `.dsh` trong snapshot dữ liệu cũ.
