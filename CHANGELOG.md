@@ -5,9 +5,18 @@ Mọi thay đổi đáng chú ý của repo này được ghi ở đây.
 
 ## [Unreleased]
 
+### Added
+
+- `install.ps1`: **quay lại opencode v2** qua Scoop, tức revert thay đổi ở 1.2.0 (nơi opencode bị thay bằng DeepSeek Harness) — CLI `versions/opencode2` (lệnh `opencode`) và desktop `versions/opencode2-desktop`; bucket `versions` được thêm vào `$Buckets`. Không còn tải installer từ `opencode.ai`.
+
 ### Changed
 
-- `README.md`: viết lại gọn hơn, bỏ các mô tả không còn đúng (git flow, SHA-512, phạm vi xoá Edge) và ghi rõ phạm vi của `-AllUsers`, `-Mirror`, `-RemoveEdgeProfile`.
+- `README.md`: viết lại gọn hơn, bỏ các mô tả không còn đúng (chi tiết git flow cũ, SHA-512, phạm vi xoá Edge) và ghi rõ phạm vi của `-AllUsers`, `-Mirror`, `-RemoveEdgeProfile`.
+
+### Removed
+
+- `install.ps1`: bỏ **DeepSeek Harness** (tải installer từ `download.deepseek.com`, kiểm tra SHA-512, cài silent per-user) cùng shim lệnh `dsh` trong `~\.local\bin` và bước thêm thư mục đó vào PATH — đảo ngược thay đổi ở 1.2.0.
+- `install.ps1`: tự gỡ các gói Scoop v1 `opencode` và `opencode-desktop` trước khi cài v2, đồng thời xoá các shim cũ `dsh`, `dsh.cmd`, `opencode`, `opencode.cmd` trong `%USERPROFILE%\.local\bin`.
 
 ### Fixed
 

@@ -43,15 +43,15 @@ Script chạy theo thứ tự:
 
 1. Dọn user PATH và các biến môi trường dev (`JAVA_HOME`, `GHIDRA_INSTALL_DIR`, `NVM_HOME`...) nếu trỏ tới đường dẫn không còn tồn tại, đồng thời bỏ các mục trùng. Đây là nguyên nhân thường gặp của lỗi "The system cannot find the path specified.".
 2. Cài Scoop từ `https://get.scoop.sh` và đặt ExecutionPolicy `RemoteSigned` cho user.
-3. Thêm các bucket cần cho danh sách app (mặc định là `extras` và `nerd-fonts`; dùng `-Apps` với bucket khác thì script tự thêm bucket đó).
+3. Thêm các bucket cần cho danh sách app (mặc định là `extras`, `nerd-fonts` và `versions`; dùng `-Apps` với bucket khác thì script tự thêm bucket đó).
 4. Cài các app trong `$DefaultApps`:
    - `sublime-text`, `nodejs-lts` (kèm npm), `vscode` (lệnh `code`), `googlechrome`, `python`
    - `telegram`, `discord`: bản Scoop portable, giữ `tdata` và `data`/`log` khi cập nhật
    - git, 7zip, aria2, dark, lessmsi, innounp, scoop-search, scoop-completion, JetBrainsMono Nerd Font
-   - DeepSeek Harness: app desktop, cài bằng installer chính thức vì chưa có trên Scoop; kèm lệnh `dsh`
+   - opencode v2: `opencode2` (CLI, lệnh `opencode`) và `opencode2-desktop` (GUI) từ bucket `versions`, bản mới nhất trong bucket
 5. Khôi phục profile trong `config\` vào `Documents\PowerShell`; file đang có được sao lưu thành `*.bak.<thời-gian>` trước khi ghi đè.
 
-Với DeepSeek Harness, script đọc feed cập nhật chính thức của nhà phát hành, tải bản mới nhất, kiểm tra SHA-512 khi feed có công bố hash rồi cài silent theo user (`/S`). Sau đó script tạo `dsh.cmd` trong `~\.local\bin` trỏ vào CLI đi kèm app và thêm thư mục này vào PATH. Máy đã có app thì bỏ qua bước cài; hiện chỉ hỗ trợ win-x64.
+opencode v2 cài hoàn toàn bằng Scoop, không tải installer riêng: `versions/opencode2` cho CLI và `versions/opencode2-desktop` cho app desktop, cả hai đều lấy bản mới nhất trong bucket `versions` (script không ghim số phiên bản). Manifest của bucket `versions` ghi rõ cấu hình v2 không tương thích với v1, nên phải gỡ **cả hai** gói v1 (`opencode` và `opencode-desktop`) trước khi cài v2. `install.ps1` tự làm việc này: gỡ hai gói v1 nếu còn, rồi xoá các shim cũ `dsh`, `dsh.cmd`, `opencode`, `opencode.cmd` trong `%USERPROFILE%\.local\bin`. Cách chuyển cấu hình: https://opencode.ai/v2/docs/migrate-v1/.
 
 Thư mục `config\` đã có bản chụp profile của máy này, nên copy nguyên thư mục `windots` sang máy mới là dùng được ngay.
 
@@ -60,7 +60,7 @@ Thư mục `config\` đã có bản chụp profile của máy này, nên copy ng
 | Tham số | Ý nghĩa |
 |---|---|
 | `-SkipScoop` | Không cài/kiểm tra Scoop |
-| `-SkipApps` | Không cài app, gồm cả DeepSeek Harness |
+| `-SkipApps` | Không cài app Scoop, gồm cả opencode CLI và desktop |
 | `-SkipConfig` | Không khôi phục cấu hình PowerShell |
 | `-SymlinkConfig` | Link profile tới file trong repo thay vì copy (sửa repo là máy đổi theo; cần Developer Mode hoặc quyền admin, lỗi thì tự fallback sang copy) |
 | `-Apps main/git,extras/firefox` | Cài danh sách app khác thay cho danh sách mặc định; bucket cần thiết được tự động thêm |
@@ -162,9 +162,24 @@ git push origin develop
 
 Bản phát hành hiện tại: tag [`v1.2.0`](https://github.com/nghia4mt/windots/releases/tag/v1.2.0).
 
+## 6. Tests
+
+```powershell
+pwsh -NoProfile -File .\tests\Run-Tests.ps1
+```
+
+Yêu cầu Pester 5+ (`Install-Module Pester -Scope CurrentUser -MinimumVersion 5.0`). Bộ test hiện có 28 test trong bốn file:
+
+- `Install.Tests.ps1`: kiểm tra tĩnh `install.ps1` (không chạy script) — yêu cầu PowerShell 7, các tham số đã ghi trong README, không tự nâng quyền, danh sách app dạng `<bucket>/<app>`, `versions/opencode2` và `versions/opencode2-desktop` có trong danh sách, không tải installer ngoài Scoop, không ghi shim vào profile, và không còn dấu vết DeepSeek Harness.
+- `Backup.Tests.ps1`: chạy `backup.ps1 -Destination` vào thư mục tạm của Pester (không xoá file, bỏ qua `*.bak*`/`*.log`/`*.tmp`) và kiểm tra `-Mirror` từ chối đích ngoài repo.
+- `Debloat.Tests.ps1`: các bất biến an toàn của `debloat-app.ps1` — mọi lệnh phá huỷ nằm sau kiểm tra `$DryRun`, danh sách `$Protected`, `-All` không gồm Edge/OneDrive — và chạy `debloat-app.ps1 -DryRun`.
+- `Syntax.Tests.ps1`: parse cả ba script production (`install.ps1`, `backup.ps1`, `debloat-app.ps1`) và đòi zero lỗi cú pháp.
+
+Không test nào thay đổi máy.
+
 ## Ghi chú
 
-- Sau khi chạy xong, mở terminal mới để nhận PATH mới (`code`, `python`, `node`, `dsh`, `subl`, `chrome`...).
+- Sau khi chạy xong, mở terminal mới để nhận PATH mới (`code`, `python`, `node`, `opencode`, `subl`, `chrome`...).
 - Máy mới cần Internet. `install.ps1` không cần quyền admin, còn `debloat-app.ps1` nên chạy bằng admin.
 - Yêu cầu PowerShell 7 (đã test với 7.6.9): `install.ps1` và `backup.ps1` có `#Requires -Version 7.0`; `debloat-app.ps1` tự kiểm tra phiên bản.
 - Repo chỉ mang cấu hình PowerShell. Cấu hình riêng của VS Code, Sublime, npm... chưa nằm ở đây; muốn mang theo thì thêm đường dẫn vào `backup.ps1` và `install.ps1`.

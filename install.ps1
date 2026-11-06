@@ -12,8 +12,8 @@
          that point at a folder from an old machine/user).
       2. Install Scoop (per-user, no admin rights needed).
       3. Add the buckets required by the app list.
-      4. Install the apps listed in $Apps (Sublime Text 4, Node.js, VS Code,
-         Python, ...) and DeepSeek Harness (desktop app + `dsh` CLI shim).
+      4. Install the Scoop apps listed in $Apps (Sublime Text 4, Node.js,
+         VS Code, Python, ...).
       5. Restore the PowerShell 7 profile/config stored in .\config.
 
     Requires PowerShell 7 (tested with 7.6.9); Windows PowerShell 5.1 is no
@@ -26,7 +26,7 @@
     Do not install/verify Scoop.
 
 .PARAMETER SkipApps
-    Do not install the apps from $Apps, nor DeepSeek Harness.
+    Do not install the apps from $Apps.
 
 .PARAMETER SkipConfig
     Do not restore the PowerShell configuration from .\config.
@@ -68,19 +68,11 @@ $ScoopRoot   = if ($env:SCOOP) { $env:SCOOP } else { Join-Path $env:USERPROFILE 
 $ScoopShims  = Join-Path $ScoopRoot 'shims'
 $ScoopScript = Join-Path $ScoopShims 'scoop.ps1'
 
-# DeepSeek Harness desktop (per-user install) and the CLI it bundles. The CLI
-# path is kept relative to %LOCALAPPDATA% so the generated shims can stay pure
-# ASCII (batch files are decoded with the console code page, which would mangle
-# a literal path under a non-ASCII profile such as C:\Users\Nguyễn).
-$DshDir     = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness'
-$DshExe     = Join-Path $DshDir 'DeepSeek Harness.exe'
-$DshCliRel  = 'Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd'
-$DshCli     = Join-Path $env:LOCALAPPDATA $DshCliRel
-# electron-builder update feed: release version + installer URL + SHA-512.
-$DshFeed = 'https://download.deepseek.com/dsh-desk/feeds/win-x64/nightly.yml'
+# Where the old bootstrap wrote its opencode-v1 shims; cleaned up below.
+$LegacyBinDir = Join-Path $env:USERPROFILE '.local\bin'
 
 # Buckets that must exist before installing $Apps.
-$Buckets = @('extras', 'nerd-fonts')
+$Buckets = @('extras', 'nerd-fonts', 'versions')
 
 # Format: '<bucket>/<app>'. Comment an entry out if you do not want it.
 $DefaultApps = @(
@@ -100,8 +92,8 @@ $DefaultApps = @(
     'main/python'               # Python
     'extras/telegram'           # Telegram Desktop (portable, persists tdata)
     'extras/discord'            # Discord (portable wrapper, persists data/log)
-    # DeepSeek Harness is a per-user Electron app, not a Scoop package; it is
-    # installed from download.deepseek.com by Install-DeepSeekHarness below.
+    'versions/opencode2'          # opencode CLI (v2)
+    'versions/opencode2-desktop'  # opencode desktop app (v2)
 
     # quality of life
     'main/scoop-search'         # fast `scoop search`
@@ -165,24 +157,6 @@ function Test-FileEqual {
     $a = Get-FileHash -LiteralPath $First -Algorithm SHA256
     $b = Get-FileHash -LiteralPath $Second -Algorithm SHA256
     return ($a.Hash -eq $b.Hash)
-}
-
-function Add-UserPath {
-    param([Parameter(Mandatory)][string] $Path)
-
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    $entries = @()
-    if ($userPath) { $entries = $userPath -split ';' | Where-Object { $_ } }
-
-    if ($entries -contains $Path) {
-        Write-Ok "$Path already in user PATH"
-        return
-    }
-
-    $newPath = (@($entries) + $Path) -join ';'
-    [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-    if (($env:PATH -split ';') -notcontains $Path) { $env:PATH = "$Path;$env:PATH" }
-    Write-Ok "added $Path to user PATH"
 }
 
 function Repair-UserPath {
@@ -416,213 +390,76 @@ function Install-AppList {
     }
 }
 
-function Get-WindowsArch {
-    $arch = $env:PROCESSOR_ARCHITEW6432
-    if ([string]::IsNullOrWhiteSpace($arch)) { $arch = $env:PROCESSOR_ARCHITECTURE }
-    switch ($arch) {
-        'ARM64' { return 'arm64' }
-        'x86'   { return 'x86' }
-        default { return 'x64' }
-    }
-}
+function Remove-LegacyAgentInstall {
+    # The old bootstrap installed opencode v1 (and an earlier agent harness)
+    # and wrote its own wrappers into $LegacyBinDir. opencode v2 ships the same
+    # 'opencode.exe' shim name, so v1 must go first or the later uninstall of
+    # v1 removes the v2 shim. Failures are reported, never thrown.
 
-function Get-DshInstalledVersion {
-    if (-not (Test-PathExists $DshExe)) { return $null }
+    foreach ($legacyApp in @('opencode', 'opencode-desktop')) {
+        if (-not (Test-ScoopAppInstalled $legacyApp)) { continue }
 
-    $version = (Get-Item -LiteralPath $DshExe).VersionInfo.FileVersion
-    # No readable version means a broken install: report "not installed" so the
-    # bootstrap repairs it instead of skipping it forever.
-    if ([string]::IsNullOrWhiteSpace($version)) { return $null }
-    return $version.Trim()
-}
-
-function Get-DshFeedValue {
-    # The update feed is YAML: flat "key: value" lines, sometimes folded
-    # ("key: >-" with the value indented on the following lines). Returns the
-    # first value seen for each key; list items ("- key: value") are included.
-    param([Parameter(Mandatory)][string] $Content)
-
-    $values = @{}
-    $lines  = $Content -split '\r?\n'
-
-    for ($i = 0; $i -lt $lines.Length; $i++) {
-        if ($lines[$i] -notmatch '^\s*(?:-\s*)?([A-Za-z0-9_-]+):\s*(.*)$') { continue }
-
-        $key   = $Matches[1]
-        $value = $Matches[2].Trim()
-
-        if ($value -match '^[>|][-+]?$' -or $value -eq '') {
-            $parts = @()
-            $j = $i + 1
-            while ($j -lt $lines.Length -and $lines[$j] -match '^\s+\S') {
-                $parts += $lines[$j].Trim()
-                $j++
-            }
-            $value = ($parts -join '')
-            $i = $j - 1
+        Write-Warn "legacy opencode v1 package '$legacyApp' found; uninstalling it"
+        try {
+            & $ScoopScript uninstall $legacyApp
+        }
+        catch {
+            Write-Warn "could not uninstall '${legacyApp}': $($_.Exception.Message)"
+            continue
         }
 
-        if ($value -ne '' -and -not $values.ContainsKey($key)) { $values[$key] = $value }
-    }
-
-    return $values
-}
-
-function ConvertFrom-DshFeed {
-    param([Parameter(Mandatory)][string] $Content)
-
-    $values  = Get-DshFeedValue -Content $Content
-    $version = if ($values.ContainsKey('version')) { $values['version'] } else { '' }
-    $url     = if ($values.ContainsKey('path')) { $values['path'] } elseif ($values.ContainsKey('url')) { $values['url'] } else { '' }
-    $sha512  = if ($values.ContainsKey('sha512')) { $values['sha512'] } else { '' }
-
-    if (-not $version) { throw 'the update feed has no version' }
-    if ($version -notmatch '^[0-9][0-9A-Za-z.+-]*$') {
-        throw "the update feed has an unexpected version: '$version'"
-    }
-    if (-not $url) { throw 'the update feed has no installer URL' }
-
-    $url = $url.Trim('"', "'") -replace ' ', '%20'
-    if ($url -notmatch '^[A-Za-z][A-Za-z0-9+.-]*://') {
-        # electron-builder feeds may publish only the file name; resolve it
-        # against the feed address.
-        $url = [Uri]::new([Uri]$DshFeed, $url).AbsoluteUri
-    }
-    if ($sha512 -and $sha512 -notmatch '^[A-Za-z0-9+/]{86}==$') {
-        throw "the update feed has a malformed SHA-512: '$sha512'"
-    }
-
-    return [pscustomobject]@{
-        Version = $version
-        Url     = $url
-        Sha512  = $sha512
-    }
-}
-
-function Get-DshRelease {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $response = Invoke-WebRequest -Uri $DshFeed -UseBasicParsing
-    return ConvertFrom-DshFeed -Content $response.Content
-}
-
-function Convert-HexToBase64 {
-    # [Convert]::FromHexString only exists from .NET 5 / PS 7.1, so the digest
-    # is converted by hand to keep the check working on every supported PS 7.
-    param([Parameter(Mandatory)][string] $Hex)
-
-    if ($Hex.Length % 2 -ne 0) { throw 'invalid hex digest length' }
-    $bytes = [byte[]]::new($Hex.Length / 2)
-    for ($i = 0; $i -lt $bytes.Length; $i++) {
-        $bytes[$i] = [Convert]::ToByte($Hex.Substring($i * 2, 2), 16)
-    }
-    return [Convert]::ToBase64String($bytes)
-}
-
-function Test-FileSha512 {
-    param(
-        [Parameter(Mandatory)][string] $Path,
-        [Parameter(Mandatory)][string] $Sha512   # base64, as published in the feed
-    )
-
-    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA512).Hash
-    return ((Convert-HexToBase64 -Hex $hash) -ceq $Sha512)
-}
-
-function Install-DeepSeekHarness {
-    $installed = Get-DshInstalledVersion
-    if ($installed) {
-        # The desktop app updates itself (electron-updater), so an installed
-        # copy is enough: re-downloading ~290 MB on every run is not.
-        Write-Ok "DeepSeek Harness already installed ($installed)"
-        return
-    }
-
-    if ((Get-WindowsArch) -ne 'x64') {
-        # download.deepseek.com only publishes the win-x64 desktop build.
-        Write-Warn 'no DeepSeek Harness desktop build for this architecture, skipping'
-        return
-    }
-
-    try {
-        Write-Info "resolving the latest DeepSeek Harness release from $DshFeed ..."
-        $release = Get-DshRelease
-    }
-    catch {
-        Write-Fail "could not read the DeepSeek Harness update feed: $($_.Exception.Message)"
-        return
-    }
-
-    # Random suffix next to the version: the version comes from the network, so
-    # it must not be able to steer the temp path anywhere else.
-    $installer = Join-Path $env:TEMP ("deepseek-harness-{0}-win-x64-{1}.exe" -f $release.Version, [guid]::NewGuid().ToString('N'))
-
-    try {
-        Write-Info "downloading DeepSeek Harness $($release.Version) (~290 MB) ..."
-        Invoke-WebRequest -Uri $release.Url -OutFile $installer -UseBasicParsing
-
-        if ($release.Sha512) {
-            if (-not (Test-FileSha512 -Path $installer -Sha512 $release.Sha512)) {
-                throw 'SHA-512 mismatch, the download is corrupt'
-            }
+        if (Test-ScoopAppInstalled $legacyApp) {
+            Write-Warn "'$legacyApp' is still installed; run 'scoop uninstall $legacyApp' by hand"
         }
         else {
-            Write-Warn 'the update feed has no SHA-512 for this release, installing unverified'
-        }
-
-        Write-Info 'installing DeepSeek Harness (silent, per-user) ...'
-        $process = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
-        if ($process -and $process.ExitCode -ne 0) {
-            throw "the installer exited with code $($process.ExitCode)"
+            Write-Ok "removed legacy package '$legacyApp'"
         }
     }
-    catch {
-        Write-Fail "DeepSeek Harness: $($_.Exception.Message)"
+
+    # Both packages own 'opencode.exe', so uninstalling v1 takes the shared shim
+    # with it. Rebuild the v2 shims when the v2 CLI is already installed, since
+    # Install-AppList would otherwise skip it and leave no 'opencode' command.
+    if (Test-ScoopAppInstalled 'opencode2') {
+        try {
+            & $ScoopScript reset opencode2 | Out-Null
+            Write-Ok 'rebuilt the opencode v2 shims'
+        }
+        catch {
+            Write-Warn "could not rebuild the opencode v2 shims: $($_.Exception.Message)"
+        }
+    }
+
+    if (-not (Test-PathExists $LegacyBinDir)) {
+        Write-Ok 'no legacy shim folder to clean'
         return
     }
-    finally {
-        if (Test-PathExists $installer) {
-            Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
+
+    foreach ($shim in @('dsh.cmd', 'dsh', 'opencode.cmd', 'opencode')) {
+        $path = Join-Path $LegacyBinDir $shim
+        if (-not (Test-PathExists $path)) { continue }
+        try {
+            Remove-Item -LiteralPath $path -Force
+            Write-Ok "removed legacy shim $shim"
+        }
+        catch {
+            Write-Warn "could not remove '${path}': $($_.Exception.Message)"
         }
     }
 
-    # NSIS can return before the worker process has written the files.
-    $deadline = (Get-Date).AddSeconds(120)
-    while (-not (Get-DshInstalledVersion) -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 1
-    }
-
-    if (Get-DshInstalledVersion) {
-        Write-Ok "DeepSeek Harness installed ($(Get-DshInstalledVersion))"
+    # Only drop the folder when it is empty: anything else there is not ours.
+    $remaining = @(Get-ChildItem -LiteralPath $LegacyBinDir -Force -ErrorAction SilentlyContinue)
+    if ($remaining.Count -eq 0) {
+        try {
+            Remove-Item -LiteralPath $LegacyBinDir -Force
+            Write-Ok "removed empty legacy shim folder $LegacyBinDir"
+        }
+        catch {
+            Write-Warn "could not remove $LegacyBinDir`: $($_.Exception.Message)"
+        }
     }
     else {
-        Write-Fail 'the installer finished but the app was not found; re-run this script'
+        Write-Info "kept $LegacyBinDir (it still holds $($remaining.Count) other item(s))"
     }
-}
-
-function Set-DshCli {
-    # DeepSeek Harness ships its Node CLI (the agent + `dsh web`) inside the
-    # desktop bundle; expose it as `dsh` in PowerShell, cmd.exe and Git Bash.
-    param([string] $BinDir = (Join-Path $env:USERPROFILE '.local\bin'))
-
-    if (-not (Test-PathExists $DshCli)) {
-        Write-Warn 'the bundled DeepSeek Harness CLI was not found, skipping the dsh shim'
-        return
-    }
-
-    New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
-
-    # Forward to the shim that ships with the app: it sets
-    # ELECTRON_RUN_AS_NODE and runs the CLI on the bundled Node runtime. Both
-    # wrappers expand %LOCALAPPDATA% at run time, so they contain ASCII only.
-    $cmdContent = "@echo off`r`ncall `"%LOCALAPPDATA%\$DshCliRel`" %*`r`n"
-    [IO.File]::WriteAllText((Join-Path $BinDir 'dsh.cmd'), $cmdContent, [Text.Encoding]::ASCII)
-
-    $shRel = $DshCliRel -replace '\\', '/'
-    $shContent = "#!/bin/sh`n# Git Bash wrapper: MSYS runs the .cmd shim through cmd.exe.`nexec `"`$LOCALAPPDATA/$shRel`" `"`$@`"`n"
-    [IO.File]::WriteAllText((Join-Path $BinDir 'dsh'), $shContent, [Text.Encoding]::ASCII)
-
-    Add-UserPath $BinDir
-    Write-Ok 'dsh CLI shim installed'
 }
 
 # ---------------------------------------------------------------- dotfiles
@@ -729,7 +566,7 @@ function Write-Summary {
             (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe')
         )
         subl     = @((Join-Path $ScoopShims 'subl.exe'))
-        dsh      = @((Join-Path $env:USERPROFILE '.local\bin\dsh.cmd'))
+        opencode = @((Join-Path $ScoopShims 'opencode.exe'))
     }
 
     foreach ($name in $checks.Keys) {
@@ -766,12 +603,10 @@ if (-not $SkipApps) {
         Write-Warn 'Scoop is missing (-SkipScoop was used); skipping the app list.'
     }
     else {
+        Write-Step 'Removing legacy opencode v1 leftovers'
+        Remove-LegacyAgentInstall
         Write-Step 'Installing apps via Scoop'
         Install-AppList
-
-        Write-Step 'Installing DeepSeek Harness'
-        Install-DeepSeekHarness
-        Set-DshCli
     }
 }
 

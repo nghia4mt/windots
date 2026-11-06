@@ -6,3 +6,6 @@ config/**/*.tmp
 
 # Backup tạm
 *.bak.*
+
+# Kết quả test (Pester)
+testResults.xml
