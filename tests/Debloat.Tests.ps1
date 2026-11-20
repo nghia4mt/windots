@@ -8,17 +8,10 @@
 #>
 
 BeforeAll {
-    $script:RepoRoot = Split-Path -Parent $PSScriptRoot
-    $script:ScriptPath = Join-Path $script:RepoRoot 'debloat-app.ps1'
+    . (Join-Path $PSScriptRoot 'Common.ps1')
 
-    $tokens = $null
-    $errors = $null
-    $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile(
-        $script:ScriptPath,
-        [ref]$tokens,
-        [ref]$errors
-    )
-    if ($errors) { throw "Cannot parse debloat-app.ps1: $($errors[0].Message)" }
+    $script:ScriptPath = Join-Path $script:RepoRoot 'scripts\debloat-app.ps1'
+    $script:Ast = Get-ParsedScript $script:ScriptPath
 
     function Test-MentionsDryRun {
         param([string] $Text)
@@ -86,7 +79,7 @@ BeforeAll {
 
         # 2) An earlier guard in the same block exits/returns when DryRun is on,
         #    so any following statement is protected (this covers a guard at the
-        #    top of a function such as Remove-EdgeManually).
+        #    top of a function such as Disable-OneDrive).
         $node = $Command
         while ($node.Parent) {
             $parent = $node.Parent
@@ -141,12 +134,12 @@ Describe 'debloat-app.ps1 parameters' {
         $names = @($script:Ast.ParamBlock.Parameters |
             ForEach-Object { $_.Name.VariablePath.UserPath })
 
-        foreach ($expected in @('DryRun', 'CreateRestorePoint', 'All', 'RemoveEdge', 'RemoveEdgeProfile')) {
+        foreach ($expected in @('DryRun', 'CreateRestorePoint', 'All')) {
             $names | Should -Contain $expected
         }
     }
 
-    It '-All is a shortcut for app/policy cleanup, not for Edge or OneDrive' {
+    It '-All is a shortcut for app/policy cleanup, not for OneDrive' {
         $allBlock = $script:Ast.FindAll({
             param($node)
             $node -is [System.Management.Automation.Language.IfStatementAst] -and
@@ -155,8 +148,12 @@ Describe 'debloat-app.ps1 parameters' {
 
         $allBlock | Should -Not -BeNullOrEmpty
         $allBlock.Extent.Text | Should -Match 'IncludeXbox'
-        $allBlock.Extent.Text | Should -Not -Match 'RemoveEdge\b'
         $allBlock.Extent.Text | Should -Not -Match 'RemoveOneDrive'
+    }
+
+    It 'ships no Edge uninstall feature' {
+        $text = Get-ScriptText $script:ScriptPath
+        $text | Should -Not -Match '(?i)RemoveEdge|EdgeApps|Get-EdgeSetupPath|Remove-Edge|Test-EdgeInstalled|Disable-EdgeReinstall|EdgeStableProduct|EdgeWebViewProduct'
     }
 }
 
@@ -211,6 +208,18 @@ Describe 'debloat-app.ps1 destructive-command guards' {
         }, $true) | ForEach-Object {
             Test-DryRunGuarded $_ | Should -BeTrue
         }
+    }
+
+    It 'verifies the OneDrive uninstall instead of assuming it succeeded' {
+        # Start-Process can fail, or return a non-zero exit code while the
+        # client is still installed: the script has to read the result back.
+        $function = Get-FunctionAst $script:Ast 'Disable-OneDrive'
+
+        $function | Should -Not -BeNullOrEmpty
+        $function.Extent.Text | Should -Match '-PassThru'
+        $function.Extent.Text | Should -Match 'ExitCode'
+        $function.Extent.Text | Should -Match '\$script:failed\+\+'
+        $function.Extent.Text | Should -Match 'Write-Removed'
     }
 }
 

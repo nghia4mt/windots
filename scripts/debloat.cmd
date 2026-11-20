@@ -10,7 +10,7 @@ rem
 rem  Examples:
 rem    debloat.cmd -DryRun
 rem    debloat.cmd -All
-rem    debloat.cmd -RemoveEdge
+rem    debloat.cmd -RemoveOneDrive
 rem ---------------------------------------------------------------------------
 setlocal
 cd /d "%~dp0"

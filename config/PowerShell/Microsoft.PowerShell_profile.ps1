@@ -1,4 +1,11 @@
-﻿# Scoop: 'scoop search' -> scoop-search (Rust), ~500x faster
+﻿# Tiêu đề cửa sổ: cho biết ngay đây là PowerShell 7 (Windows Terminal hiện tiêu đề này)
+try {
+    $Host.UI.RawUI.WindowTitle = "PowerShell $($PSVersionTable.PSVersion) - $(Get-Location)"
+}
+catch {
+}
+
+# Scoop: 'scoop search' -> scoop-search (Rust), ~500x faster
 if (Get-Command scoop-search.exe -ErrorAction SilentlyContinue) {
     function scoop {
         if ($args.Count -ge 2 -and $args[0] -eq 'search') {

@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 <#
-    Behavioural checks for backup.ps1.
+    Contract and behavioural checks for backup.ps1.
 
     Only -Destination in Pester's $TestDrive is used. Source inspection shows
     that without -Mirror the script only creates directories and copies files;
@@ -10,10 +10,32 @@
 #>
 
 BeforeAll {
-    $script:RepoRoot = Split-Path -Parent $PSScriptRoot
-    $script:BackupPath = Join-Path $script:RepoRoot 'backup.ps1'
+    . (Join-Path $PSScriptRoot 'Common.ps1')
+
+    $script:BackupPath = Join-Path $script:RepoRoot 'scripts\backup.ps1'
+    $script:BackupAst  = Get-ParsedScript $script:BackupPath
+    $script:BackupText = Get-ScriptText $script:BackupPath
+
     $script:Source = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell'
     $script:SkipPattern = '\.(bak|log|tmp)$|\.bak\.'
+}
+
+Describe 'backup.ps1 contract' {
+    It 'documents the -Destination, -Mirror, -IncludeNeovim, -IncludeWindowsTerminal, -IncludeVSCode, -IncludeGit, -All and -DryRun parameters' {
+        $names = Get-ParameterNames $script:BackupAst
+        $names | Should -Contain 'Destination'
+        $names | Should -Contain 'Mirror'
+        $names | Should -Contain 'IncludeNeovim'
+        $names | Should -Contain 'IncludeWindowsTerminal'
+        $names | Should -Contain 'IncludeVSCode'
+        $names | Should -Contain 'IncludeGit'
+        $names | Should -Contain 'All'
+        $names | Should -Contain 'DryRun'
+    }
+
+    It 'exits non-zero when a backup fails' {
+        $script:BackupText | Should -Match 'exit 1'
+    }
 }
 
 Describe 'backup.ps1 -Destination behaviour' {
@@ -52,6 +74,15 @@ Describe 'backup.ps1 -Destination behaviour' {
                 Where-Object { $_.Name -match $script:SkipPattern }
         )
         $copiedButIgnored.Count | Should -Be 0 -Because '*.bak* / *.log / *.tmp must be skipped'
+    }
+
+    It 'previews changes without creating files when -DryRun is specified' {
+        $dryDest = Join-Path $TestDrive 'dry-run-dest'
+        $output = & $script:BackupPath -Destination $dryDest -DryRun *>&1 | Out-String
+
+        $? | Should -BeTrue
+        $output | Should -Match 'dry-run, nothing modified'
+        Test-Path -LiteralPath $dryDest | Should -BeFalse
     }
 
     It 'refuses -Mirror when the destination is outside the repository' {

@@ -9,3 +9,17 @@ config/**/*.tmp
 
 # Kết quả test (Pester)
 testResults.xml
+
+# Metadata của công cụ phát triển và kế hoạch cục bộ
+.project/
+.opencode/
+.vscode/
+.idea/
+
+# File tạm của hệ điều hành/editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
