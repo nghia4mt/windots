@@ -20,17 +20,12 @@ windots/
 │  ├─ gui-runner.ps1         # quản lý tiến trình con & đọc log bất đồng bộ cho GUI
 │  ├─ common.ps1             # helper dùng chung, các script production đều dot-source
 │  └─ debloat-catalog.ps1    # danh mục 42 app debloat và kiểm tra lựa chọn
-├─ tests/
-│  ├─ Run-Tests.ps1          # entry point của suite Pester
-│  ├─ Common.ps1             # helper dùng chung cho các file test
-│  └─ *.Tests.ps1            # test cho script production và GUI
 ├─ config/
 │  ├─ apps.json              # danh mục app, bucket & profile dùng chung cho CLI & GUI
 │  └─ PowerShell/            # copy vào %USERPROFILE%\Documents\PowerShell
 │     ├─ Microsoft.PowerShell_profile.ps1
-│     ├─ powershell.config.json
-│     └─ Modules/Pester/     # Pester đóng gói sẵn, không cần Install-Module
-├─ CONTRIBUTING.md           # quy ước phát triển, kiểm thử và Git
+│     └─ powershell.config.json
+├─ CONTRIBUTING.md           # quy ước phát triển và Git
 ├─ CHANGELOG.md
 └─ README.md
 ```
@@ -244,23 +239,14 @@ git push origin develop
 
 Bản phát hành hiện tại: tag [`v1.2.0`](https://github.com/nghia4mt/windots/releases/tag/v1.2.0).
 
-## 6. Tests
+## 6. Kiểm tra nhanh
 
 ```powershell
-pwsh -NoProfile -File .\tests\Run-Tests.ps1
+pwsh -NoProfile -File .\windots-gui.ps1 -SelfTest
+pwsh -NoProfile -File .\windots-gui.ps1 -SelfTest -Simulate
 ```
 
-Suite chạy bằng **Pester 6.2.0**, bản đóng gói tại `config\PowerShell\Modules\Pester`. Test runner nạp trực tiếp bản này, nên có thể chạy ngay sau khi clone bằng PowerShell 7 mà không cần chạy installer hoặc `Install-Module`. Truyền `-EmitTestResult` nếu muốn xuất file `testResults.xml`. Hiện có **229 test** trong 10 file, gồm cả `Gui.Install.Tests.ps1`, `OpenCode.Install.Tests.ps1`, `Gui.Ux.Tests.ps1`, `Gui.Debloat.Tests.ps1` và `Debloat.Selection.Tests.ps1`; helper dùng chung nằm ở `tests\Common.ps1`:
-
-- `Install.Tests.ps1`: kiểm tra tĩnh `scripts\install.ps1` (không chạy script), kiểm tra runtime guard PowerShell 7, hợp đồng tham số, danh sách `$DefaultApps` (bao gồm `main/neovim` và `extras/antigravity-ide`), `Set-TerminalDefaults`, `Set-ScriptRunner`, `Write-Summary` (`pwsh`, `nvim`, `antigravity-ide`), thư viện `scripts\common.ps1` và profile PowerShell.
-- `Backup.Tests.ps1`: chạy `scripts\backup.ps1 -Destination` vào thư mục tạm của Pester và kiểm tra `-Mirror` từ chối đích ngoài repo.
-- `Debloat.Tests.ps1`: các bất biến an toàn của `scripts\debloat-app.ps1`, danh sách `$Protected`, `-All`, xác minh gỡ OneDrive và chạy `-DryRun`.
-- `Syntax.Tests.ps1`: parse `windots-gui.ps1` ở gốc và toàn bộ `scripts\*.ps1`, kiểm tra cấu trúc thư mục và đảm bảo không còn file TUI.
-- `Gui.Tests.ps1`: kiểm tra `scripts\gui-logic.ps1` và runtime harness cho `windots-gui.ps1`.
-- `Gui.Install.Tests.ps1`: checklist, Neovim, Antigravity IDE, hai lựa chọn OpenCode độc lập, preview và khóa khi đang chạy.
-- `OpenCode.Install.Tests.ps1`: test helper qua AST, mock npm/download/setup; kiểm tra lỗi, chữ ký và dọn file tạm, không cài thật.
-
-Không test nào thay đổi máy.
+Thư mục `tests/` và `config\PowerShell\Modules/` được bỏ qua trong `.gitignore` để giữ repo trên GitHub gọn nhẹ (chỉ chứa phần mềm và cấu hình cốt lõi). Trên máy phát triển vẫn có thể chạy bộ test Pester cục bộ nếu cần.
 
 ## Ghi chú
 

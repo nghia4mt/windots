@@ -3,15 +3,13 @@
 ## Môi trường
 
 - Windows và PowerShell 7; GUI dùng WinForms có sẵn.
-- Pester 6.2.0 được giữ nguyên bộ trong `config/PowerShell/Modules/Pester`.
-- Test runner nạp bản Pester trong repo, không cần chạy installer hay cài module toàn máy.
+- Thư mục `tests/` và `config/PowerShell/Modules/` được giữ cục bộ (bỏ qua bằng `.gitignore`) để repo trên GitHub gọn nhẹ.
 
 ## Cấu trúc cần giữ trong Git
 
-- `windots-gui.ps1` và `start-gui.cmd` ở thư mục gốc: cửa sổ WinForms cho cài đặt, debloat, sao lưu và kiểm tra hệ thống kèm launcher double-click.
+- `windots-gui.ps1` và `start-gui.cmd` ở thư mục gốc: cửa sổ WinForms cho cài đặt, debloat, sao lưu, kiểm tra hệ thống và gỡ ứng dụng kèm launcher double-click.
 - `scripts/`: toàn bộ script và helper hỗ trợ (`install.ps1`, `backup.ps1`, `doctor.ps1`, `uninstall-app.ps1`, `app-inventory.ps1`, `debloat-app.ps1`, `debloat.cmd`, `common.ps1`, `debloat-catalog.ps1`, `gui-logic.ps1`, `gui-runner.ps1`).
-- `config/`: cấu hình PowerShell, manifest `apps.json` (catalog + profile cài đặt) và dependency được đóng gói có chủ đích.
-- `tests/`: test, helper và runner.
+- `config/`: cấu hình PowerShell và manifest `apps.json` (catalog + profile cài đặt).
 - `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `.gitignore`, `.gitattributes`.
 
 Kế hoạch sprint, cấu hình agent cá nhân và kết quả test không thuộc mã nguồn phát hành. Không đưa log, backup tạm hoặc thông tin xác thực vào commit. Không dùng `git clean` khi chưa kiểm tra các file chưa được theo dõi.
