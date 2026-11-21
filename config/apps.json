@@ -1,0 +1,79 @@
+{
+  "buckets": [
+    "extras",
+    "nerd-fonts"
+  ],
+  "profiles": {
+    "Default": {
+      "description": "All 15 default Scoop apps",
+      "apps": [
+        "main/git",
+        "main/7zip",
+        "main/aria2",
+        "main/dark",
+        "main/lessmsi",
+        "main/innounp",
+        "extras/sublime-text",
+        "main/nodejs",
+        "extras/vscode",
+        "main/python",
+        "main/neovim",
+        "extras/antigravity-ide",
+        "main/scoop-search",
+        "extras/scoop-completion",
+        "nerd-fonts/JetBrainsMono-NF"
+      ]
+    },
+    "Minimal": {
+      "description": "Core CLI tools, Neovim and Nerd Font",
+      "apps": [
+        "main/git",
+        "main/7zip",
+        "main/neovim",
+        "main/scoop-search",
+        "nerd-fonts/JetBrainsMono-NF"
+      ]
+    },
+    "Full Dev + AI": {
+      "description": "All default tools plus OpenCode CLI & Desktop",
+      "apps": [
+        "main/git",
+        "main/7zip",
+        "main/aria2",
+        "main/dark",
+        "main/lessmsi",
+        "main/innounp",
+        "extras/sublime-text",
+        "main/nodejs",
+        "extras/vscode",
+        "main/python",
+        "main/neovim",
+        "extras/antigravity-ide",
+        "main/scoop-search",
+        "extras/scoop-completion",
+        "nerd-fonts/JetBrainsMono-NF",
+        "opencode-cli",
+        "opencode-desktop"
+      ]
+    }
+  },
+  "apps": [
+    { "spec": "main/git", "label": "Git", "category": "Core", "default": true },
+    { "spec": "main/7zip", "label": "7-Zip", "category": "Core", "default": true },
+    { "spec": "main/aria2", "label": "aria2", "category": "Core", "default": true },
+    { "spec": "main/dark", "label": "Dark", "category": "Core", "default": true },
+    { "spec": "main/lessmsi", "label": "lessmsi", "category": "Core", "default": true },
+    { "spec": "main/innounp", "label": "innounp", "category": "Core", "default": true },
+    { "spec": "extras/sublime-text", "label": "Sublime Text", "category": "Editor", "default": true },
+    { "spec": "main/nodejs", "label": "Node.js", "category": "Runtime", "default": true },
+    { "spec": "extras/vscode", "label": "Visual Studio Code", "category": "Editor", "default": true },
+    { "spec": "main/python", "label": "Python", "category": "Runtime", "default": true },
+    { "spec": "main/neovim", "label": "Neovim", "category": "Editor", "default": true },
+    { "spec": "extras/antigravity-ide", "label": "Antigravity IDE", "category": "Editor", "default": true },
+    { "spec": "main/scoop-search", "label": "Scoop Search", "category": "Utility", "default": true },
+    { "spec": "extras/scoop-completion", "label": "Scoop Completion", "category": "Utility", "default": true },
+    { "spec": "nerd-fonts/JetBrainsMono-NF", "label": "JetBrainsMono Nerd Font", "category": "Font", "default": true },
+    { "spec": "opencode-cli", "label": "OpenCode CLI", "category": "AI", "default": false },
+    { "spec": "opencode-desktop", "label": "OpenCode Desktop", "category": "AI", "default": false }
+  ]
+}

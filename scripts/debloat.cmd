@@ -10,7 +10,7 @@ rem
 rem  Examples:
 rem    debloat.cmd -DryRun
 rem    debloat.cmd -All
-rem    debloat.cmd -RemoveEdge
+rem    debloat.cmd -RemoveOneDrive
 rem ---------------------------------------------------------------------------
 setlocal
 cd /d "%~dp0"
@@ -47,8 +47,15 @@ whoami /groups 2>nul | findstr /c:"S-1-16-16384" >nul && set "ELEVATED=1"
 
 if not defined ELEVATED (
     echo Requesting administrator rights...
-    "%PWSH%" -NoProfile -ExecutionPolicy Bypass -Command "$a = @('-NoExit','-NoProfile','-ExecutionPolicy','Bypass','-File',$env:SCRIPT); if ($env:SCRIPTARGS) { $a += ($env:SCRIPTARGS -split ' +') }; Start-Process -FilePath $env:PWSH -Verb RunAs -ArgumentList $a"
-    exit /b
+    rem Build one quoted argument string; -split ' +' would break paths/quoted
+    rem arguments that contain spaces, and an unquoted argv array mangles them.
+    "%PWSH%" -NoProfile -ExecutionPolicy Bypass -Command "$q = [char]34; $a = '-NoExit -NoProfile -ExecutionPolicy Bypass -File ' + $q + $env:SCRIPT + $q; if ($env:SCRIPTARGS) { $a += ' ' + $env:SCRIPTARGS }; try { Start-Process -FilePath $env:PWSH -Verb RunAs -ArgumentList $a -ErrorAction Stop; exit 0 } catch { Write-Host ''; Write-Host '[ERROR] cannot start elevated PowerShell:' -ForegroundColor Red; Write-Host ('    ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }"
+    if not errorlevel 1 exit /b 0
+    echo [ERROR] administrator rights were not granted; nothing was changed.
+    echo.
+    pause
+    exit /b 1
 )
 
 "%PWSH%" -NoExit -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" %*
+exit /b %ERRORLEVEL%
