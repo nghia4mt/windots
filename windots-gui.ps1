@@ -35,9 +35,10 @@ $script:LogicPath = Join-Path -Path $script:ScriptsRoot -ChildPath 'gui-logic.ps
 $script:RunnerPath = Join-Path -Path $script:ScriptsRoot -ChildPath 'gui-runner.ps1'
 $script:CommonPath = Join-Path -Path $script:ScriptsRoot -ChildPath 'common.ps1'
 $script:DebloatCatalogPath = Join-Path -Path $script:ScriptsRoot -ChildPath 'debloat-catalog.ps1'
+$script:InventoryPath = Join-Path -Path $script:ScriptsRoot -ChildPath 'app-inventory.ps1'
 
 $missing = @()
-foreach ($required in @($script:LogicPath, $script:RunnerPath, $script:CommonPath, $script:DebloatCatalogPath)) {
+foreach ($required in @($script:LogicPath, $script:RunnerPath, $script:CommonPath, $script:DebloatCatalogPath, $script:InventoryPath)) {
     if (-not (Test-Path -LiteralPath $required)) { $missing += $required }
 }
 if ($missing.Count -gt 0) {
@@ -49,6 +50,7 @@ if ($missing.Count -gt 0) {
 . $script:LogicPath
 . $script:RunnerPath
 . $script:DebloatCatalogPath
+. $script:InventoryPath
 . $script:CommonPath
 
 $script:PresetKeys = @('Full', 'ConfigOnly', 'AppsOnly', 'Nothing', 'Custom')
@@ -98,8 +100,10 @@ function Update-GuiScoopStatus {
     }
     if ($script:Ui.ContainsKey('InstallScoopNowButton')) {
         $installExists = Test-Path -LiteralPath $script:InstallScript
-        $script:Ui.InstallScoopNowButton.Enabled = (-not $script:Running) -and (-not $installed) -and $installExists
-        $script:Ui.InstallScoopNowButton.Text = if ($installed) { 'Scoop ready' } else { 'Install Scoop' }
+        $canInstallScoop = (-not $script:Running) -and (-not $installed) -and $installExists
+        $script:Ui.InstallScoopNowButton.Enabled = $canInstallScoop
+        $script:Ui.InstallScoopNowButton.Visible = -not $installed
+        $script:Ui.InstallScoopNowButton.Text = 'Install Scoop'
     }
 }
 
@@ -655,6 +659,333 @@ function New-GuiDoctorPanel {
     return $panel
 }
 
+function Update-GuiUninstallAppList {
+    if (-not $script:Ui.ContainsKey('UninstallAppsList') -or -not $script:Ui.ContainsKey('UninstallCatalog')) { return }
+    $filter = ''
+    if ($script:Ui.ContainsKey('UninstallSearchBox') -and $script:Ui.UninstallSearchBox) {
+        $filter = $script:Ui.UninstallSearchBox.Text.Trim()
+    }
+    $sourceFilter = 'All'
+    if ($script:Ui.ContainsKey('UninstallSourceBox') -and $script:Ui.UninstallSourceBox -and $script:Ui.UninstallSourceBox.SelectedItem) {
+        $sourceFilter = [string]$script:Ui.UninstallSourceBox.SelectedItem
+    }
+
+    $list = $script:Ui.UninstallAppsList
+    $wasUpdating = $script:Updating
+    $script:Updating = $true
+    $list.BeginUpdate()
+    try {
+        $list.Items.Clear()
+        foreach ($entry in $script:Ui.UninstallCatalog) {
+            if ($sourceFilter -ne 'All' -and $entry.Source -ne $sourceFilter) { continue }
+            if ($filter) {
+                $matched = ($entry.Name -like "*$filter*") -or ($entry.Publisher -like "*$filter*") -or ($entry.Id -like "*$filter*")
+                if (-not $matched) { continue }
+            }
+            $checked = $script:Ui.UninstallSelectedApps.Contains($entry.Id)
+            [void]$list.Items.Add($entry, $checked)
+        }
+    }
+    finally {
+        $list.EndUpdate()
+        $script:Updating = $wasUpdating
+    }
+}
+
+function Update-GuiUninstallDetails {
+    if (-not $script:Ui.ContainsKey('UninstallDetailsLabel')) { return }
+    $selected = $null
+    if ($script:Ui.ContainsKey('UninstallAppsList') -and $script:Ui.UninstallAppsList.SelectedItem) {
+        $selected = $script:Ui.UninstallAppsList.SelectedItem
+    }
+    if (-not $selected) {
+        $script:Ui.UninstallDetailsLabel.Text = "Click 'Scan PC' to discover Win32, Scoop, and Microsoft Store apps installed on this machine.`r`n`r`nSelect any app to inspect its publisher, install location, and permission scope. Preview uninstall before applying removal."
+        return
+    }
+    $ver = if ($selected.Version) { $selected.Version } else { 'n/a' }
+    $pub = if ($selected.Publisher) { $selected.Publisher } else { 'Unknown' }
+    $loc = if ($selected.InstallLocation) { $selected.InstallLocation } else { '(managed by installer / store)' }
+    $scopeNote = if ($selected.Scope -eq 'Machine') { 'Machine (requires administrator)' } else { 'Current user' }
+    $script:Ui.UninstallDetailsLabel.Text = "Name:      $($selected.Name)`r`nSource:    $($selected.Source)  |  Version: $ver`r`nPublisher: $pub`r`nScope:     $scopeNote`r`nLocation:  $loc"
+}
+
+function Invoke-GuiUninstallScan {
+    if (-not $script:Ui.ContainsKey('UninstallAppsList')) { return }
+    if ($script:Ui.ContainsKey('UninstallScanButton')) {
+        $script:Ui.UninstallScanButton.Text = 'Scanning...'
+        $script:Ui.UninstallScanButton.Enabled = $false
+    }
+    try {
+        $items = @(Get-InstalledAppInventory)
+        $catalog = [System.Collections.Generic.List[pscustomobject]]::new()
+        $validIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($item in $items) {
+            $verPart = if ($item.Version) { " $($item.Version)" } else { '' }
+            $adminTag = if ($item.Scope -eq 'Machine') { ' [Admin]' } else { '' }
+            $entry = [pscustomobject]@{
+                Id              = $item.Id
+                Name            = $item.Name
+                Version         = $item.Version
+                Publisher       = $item.Publisher
+                Source          = $item.Source
+                Scope           = $item.Scope
+                InstallLocation = $item.InstallLocation
+                DisplayText     = "$($item.Name)$verPart  [$($item.Source)]$adminTag"
+            }
+            $catalog.Add($entry)
+            [void]$validIds.Add($item.Id)
+        }
+        $script:Ui.UninstallCatalog = $catalog.ToArray()
+        for ($i = $script:Ui.UninstallSelectedApps.Count - 1; $i -ge 0; $i--) {
+            if (-not $validIds.Contains($script:Ui.UninstallSelectedApps[$i])) {
+                $script:Ui.UninstallSelectedApps.RemoveAt($i)
+            }
+        }
+        if ($script:Ui.ContainsKey('UninstallScanButton')) {
+            $script:Ui.UninstallScanButton.Text = "Rescan ($($catalog.Count))"
+        }
+        Update-GuiUninstallAppList
+        Update-GuiUninstallDetails
+        Update-GuiPreview
+    }
+    finally {
+        if ($script:Ui.ContainsKey('UninstallScanButton')) {
+            $script:Ui.UninstallScanButton.Enabled = -not $script:Running
+        }
+    }
+}
+
+function New-GuiUninstallPanel {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+
+    $panel = [System.Windows.Forms.Panel]::new()
+    $panel.Name = 'UninstallGroup'
+    $panel.Dock = 'Fill'
+    $panel.BackColor = [System.Drawing.Color]::White
+    $panel.Padding = [System.Windows.Forms.Padding]::new(12)
+
+    $grid = [System.Windows.Forms.TableLayoutPanel]::new()
+    $grid.Dock = 'Fill'
+    $grid.ColumnCount = 2
+    $grid.RowCount = 1
+    [void]$grid.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 56))
+    [void]$grid.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 44))
+    [void]$grid.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $panel.Controls.Add($grid)
+
+    # Left column: scan/search bar + installed apps checklist + selection buttons
+    $left = [System.Windows.Forms.TableLayoutPanel]::new()
+    $left.Dock = 'Fill'
+    $left.ColumnCount = 1
+    $left.RowCount = 4
+    $left.Margin = [System.Windows.Forms.Padding]::new(0, 0, 12, 0)
+    [void]$left.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$left.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$left.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 32))
+    [void]$left.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$left.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 40))
+    $grid.Controls.Add($left, 0, 0)
+
+    $header = [System.Windows.Forms.TableLayoutPanel]::new()
+    $header.Dock = 'Fill'
+    $header.AutoSize = $true
+    $header.ColumnCount = 2
+    $header.RowCount = 1
+    $header.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 4)
+    [void]$header.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 58))
+    [void]$header.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 42))
+    [void]$header.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    $left.Controls.Add($header, 0, 0)
+
+    $title = [System.Windows.Forms.Label]::new()
+    $title.Name = 'UninstallAppsTitle'
+    $title.Text = 'Installed apps on this PC'
+    $title.Font = [System.Drawing.Font]::new('Segoe UI', 9.25, [System.Drawing.FontStyle]::Bold)
+    $title.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $title.AutoSize = $true
+    $title.Dock = 'Left'
+    $header.Controls.Add($title, 0, 0)
+
+    $selLabel = [System.Windows.Forms.Label]::new()
+    $selLabel.Name = 'UninstallSelectionLabel'
+    $selLabel.TextAlign = 'MiddleRight'
+    $selLabel.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
+    $selLabel.ForeColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
+    $selLabel.Dock = 'Fill'
+    $selLabel.Text = '0 / 0 apps selected'
+    $script:Ui.UninstallSelectionLabel = $selLabel
+    $header.Controls.Add($selLabel, 1, 0)
+
+    $filterRow = [System.Windows.Forms.TableLayoutPanel]::new()
+    $filterRow.Dock = 'Fill'
+    $filterRow.ColumnCount = 3
+    $filterRow.RowCount = 1
+    $filterRow.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 4)
+    [void]$filterRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$filterRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Absolute, 80))
+    [void]$filterRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$filterRow.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $left.Controls.Add($filterRow, 0, 1)
+
+    $searchBox = [System.Windows.Forms.TextBox]::new()
+    $searchBox.Name = 'UninstallSearchBox'
+    $searchBox.Dock = 'Fill'
+    $searchBox.BorderStyle = 'FixedSingle'
+    $searchBox.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
+    $searchBox.PlaceholderText = 'Search installed apps by name, publisher...'
+    $searchBox.Margin = [System.Windows.Forms.Padding]::new(0, 2, 6, 0)
+    $searchBox.Add_TextChanged({ Update-GuiUninstallAppList })
+    $script:Ui.UninstallSearchBox = $searchBox
+    $filterRow.Controls.Add($searchBox, 0, 0)
+
+    $sourceBox = [System.Windows.Forms.ComboBox]::new()
+    $sourceBox.Name = 'UninstallSourceBox'
+    $sourceBox.DropDownStyle = 'DropDownList'
+    $sourceBox.Dock = 'Fill'
+    $sourceBox.Font = [System.Drawing.Font]::new('Segoe UI', 8.5)
+    $sourceBox.Margin = [System.Windows.Forms.Padding]::new(0, 1, 6, 0)
+    foreach ($src in @('All', 'Win32', 'Scoop', 'Store')) { [void]$sourceBox.Items.Add($src) }
+    $sourceBox.SelectedIndex = 0
+    $sourceBox.Add_SelectedIndexChanged({ Update-GuiUninstallAppList })
+    $script:Ui.UninstallSourceBox = $sourceBox
+    $filterRow.Controls.Add($sourceBox, 1, 0)
+
+    $scanBtn = [System.Windows.Forms.Button]::new()
+    $scanBtn.Name = 'UninstallScanButton'
+    $scanBtn.Text = 'Scan PC'
+    $scanBtn.Size = [System.Drawing.Size]::new(104, 24)
+    $scanBtn.Anchor = [System.Windows.Forms.AnchorStyles]'Right'
+    $scanBtn.Margin = [System.Windows.Forms.Padding]::new(0, 1, 0, 0)
+    Set-GuiButtonStyle -Button $scanBtn -Variant 'Secondary'
+    $scanBtn.Font = [System.Drawing.Font]::new('Segoe UI', 8.25)
+    $scanBtn.Add_Click({ Invoke-GuiUninstallScan })
+    $script:Ui.UninstallScanButton = $scanBtn
+    $filterRow.Controls.Add($scanBtn, 2, 0)
+
+    $script:Ui.UninstallSelectedApps = [System.Collections.Generic.List[string]]::new()
+    $script:Ui.UninstallCatalog = @()
+
+    $appsList = [System.Windows.Forms.CheckedListBox]::new()
+    $appsList.Name = 'UninstallAppsList'
+    $appsList.Dock = 'Fill'
+    $appsList.IntegralHeight = $false
+    $appsList.BorderStyle = 'FixedSingle'
+    $appsList.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
+    $appsList.CheckOnClick = $true
+    $appsList.DisplayMember = 'DisplayText'
+    $script:Ui.UninstallAppsList = $appsList
+    $appsList.Add_ItemCheck({
+        param($sender, $eventArgs)
+        if ($script:Updating) { return }
+        $id = [string]$sender.Items[$eventArgs.Index].Id
+        if ($eventArgs.NewValue -eq [System.Windows.Forms.CheckState]::Checked) {
+            if (-not $script:Ui.UninstallSelectedApps.Contains($id)) { $script:Ui.UninstallSelectedApps.Add($id) }
+        } else { [void]$script:Ui.UninstallSelectedApps.Remove($id) }
+        Update-GuiPreview
+    })
+    $appsList.Add_SelectedIndexChanged({ Update-GuiUninstallDetails })
+    $left.Controls.Add($appsList, 0, 2)
+
+    $leftBtns = [System.Windows.Forms.FlowLayoutPanel]::new()
+    $leftBtns.Dock = 'Fill'
+    $leftBtns.FlowDirection = 'LeftToRight'
+    $leftBtns.WrapContents = $false
+    $leftBtns.Padding = [System.Windows.Forms.Padding]::new(0, 6, 0, 0)
+    $left.Controls.Add($leftBtns, 0, 3)
+
+    $selAllBtn = [System.Windows.Forms.Button]::new()
+    $selAllBtn.Name = 'UninstallSelectVisibleButton'
+    $selAllBtn.Text = 'Select visible'
+    $selAllBtn.Size = [System.Drawing.Size]::new(114, 28)
+    $selAllBtn.Margin = [System.Windows.Forms.Padding]::new(0, 0, 8, 0)
+    Set-GuiButtonStyle -Button $selAllBtn -Variant 'Secondary'
+    $selAllBtn.Add_Click({
+        for ($i = 0; $i -lt $script:Ui.UninstallAppsList.Items.Count; $i++) { $script:Ui.UninstallAppsList.SetItemChecked($i, $true) }
+    })
+
+    $clearBtn = [System.Windows.Forms.Button]::new()
+    $clearBtn.Name = 'UninstallClearButton'
+    $clearBtn.Text = 'Clear selection'
+    $clearBtn.Size = [System.Drawing.Size]::new(124, 28)
+    $clearBtn.Margin = [System.Windows.Forms.Padding]::new(0)
+    Set-GuiButtonStyle -Button $clearBtn -Variant 'Secondary'
+    $clearBtn.Add_Click({
+        $script:Ui.UninstallSelectedApps.Clear()
+        Update-GuiUninstallAppList
+        Update-GuiPreview
+    })
+
+    $script:Ui.UninstallSelectVisibleButton = $selAllBtn
+    $script:Ui.UninstallClearButton = $clearBtn
+    $leftBtns.Controls.Add($selAllBtn)
+    $leftBtns.Controls.Add($clearBtn)
+
+    # Right column: clean removal options + selected app details / safety card
+    $right = [System.Windows.Forms.TableLayoutPanel]::new()
+    $right.Dock = 'Fill'
+    $right.ColumnCount = 1
+    $right.RowCount = 4
+    $right.Margin = [System.Windows.Forms.Padding]::new(4, 0, 0, 0)
+    [void]$right.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$right.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$right.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 30))
+    [void]$right.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 30))
+    [void]$right.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $grid.Controls.Add($right, 1, 0)
+
+    $optTitle = [System.Windows.Forms.Label]::new()
+    $optTitle.Name = 'UninstallOptionsTitle'
+    $optTitle.Text = 'Clean removal options'
+    $optTitle.Font = [System.Drawing.Font]::new('Segoe UI', 9.25, [System.Drawing.FontStyle]::Bold)
+    $optTitle.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $optTitle.AutoSize = $true
+    $optTitle.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 6)
+    $right.Controls.Add($optTitle, 0, 0)
+
+    $cleanBox = [System.Windows.Forms.CheckBox]::new()
+    $cleanBox.Name = 'UninstallCleanLeftoversBox'
+    $cleanBox.UseMnemonic = $false
+    $cleanBox.Text = 'Delete leftover files & app data (purge)'
+    $cleanBox.Checked = $true
+    $cleanBox.AutoSize = $true
+    $cleanBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $cleanBox.Add_CheckedChanged({ Update-GuiPreview })
+    $right.Controls.Add($cleanBox, 0, 1)
+    $script:Ui.UninstallCleanLeftoversBox = $cleanBox
+
+    $restoreBox = [System.Windows.Forms.CheckBox]::new()
+    $restoreBox.Name = 'UninstallRestorePointBox'
+    $restoreBox.Text = 'Try to create a restore point (admin)'
+    $restoreBox.Checked = $false
+    $restoreBox.AutoSize = $true
+    $restoreBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $restoreBox.Add_CheckedChanged({ Update-GuiPreview })
+    $right.Controls.Add($restoreBox, 0, 2)
+    $script:Ui.UninstallRestorePointBox = $restoreBox
+
+    $detailsCard = [System.Windows.Forms.Panel]::new()
+    $detailsCard.Name = 'UninstallDetailsCard'
+    $detailsCard.Dock = 'Fill'
+    $detailsCard.BackColor = [System.Drawing.Color]::FromArgb(255, 251, 235)
+    $detailsCard.BorderStyle = 'FixedSingle'
+    $detailsCard.Padding = [System.Windows.Forms.Padding]::new(12, 10, 12, 10)
+    $detailsCard.Margin = [System.Windows.Forms.Padding]::new(0, 8, 0, 0)
+    $right.Controls.Add($detailsCard, 0, 3)
+
+    $detailsLabel = [System.Windows.Forms.Label]::new()
+    $detailsLabel.Name = 'UninstallDetailsLabel'
+    $detailsLabel.UseMnemonic = $false
+    $detailsLabel.Dock = 'Fill'
+    $detailsLabel.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
+    $detailsLabel.ForeColor = [System.Drawing.Color]::FromArgb(120, 53, 15)
+    $script:Ui.UninstallDetailsLabel = $detailsLabel
+    $detailsCard.Controls.Add($detailsLabel)
+    Update-GuiUninstallDetails
+
+    return $panel
+}
+
 function New-GuiDebloatPanel {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
@@ -1055,17 +1386,19 @@ function Assert-GuiLogDir {
 # --- view model ------------------------------------------------------------
 
 function Get-GuiSelectedPreset {
+    if (-not $script:Ui.ContainsKey('PresetBox') -or -not $script:Ui.PresetBox) { return 'Full' }
     $index = $script:Ui.PresetBox.SelectedIndex
     if ($index -lt 0 -or $index -ge $script:PresetKeys.Count) { return 'Full' }
     return $script:PresetKeys[$index]
 }
 
 function Test-GuiAppsRelevant {
-    # Package selection is independent of Scoop and config setup.
+    if (-not $script:Ui.ContainsKey('SkipAppsBox') -or -not $script:Ui.SkipAppsBox) { return $true }
     return (-not $script:Ui.SkipAppsBox.Checked)
 }
 
 function Set-GuiPresetControls {
+    if (-not $script:Ui.ContainsKey('PresetBox') -or -not $script:Ui.SkipScoopBox) { return }
     $key = Get-GuiSelectedPreset
     if ($key -eq 'Custom') { return }
 
@@ -1088,28 +1421,31 @@ function Set-GuiBusyState {
     $script:Running = $Busy
     if ($script:Ui.ContainsKey('TaskTabs')) {
         $script:Ui.TaskTabs.Enabled = -not $Busy
-        foreach ($name in @('DebloatAppsList', 'DebloatSelectAllButton', 'DebloatClearAppsButton', 'DebloatSearchBox', 'DebloatScanButton', 'BackupNeovimBox', 'BackupTerminalBox', 'BackupVSCodeBox', 'BackupGitBox', 'BackupDestinationBox', 'BackupBrowseButton', 'BackupMirrorBox', 'PreviewBackupButton', 'DoctorUpdateScoopBox', 'DoctorCleanupScoopBox')) {
+        foreach ($name in @('DebloatAppsList', 'DebloatSelectAllButton', 'DebloatClearAppsButton', 'DebloatSearchBox', 'DebloatScanButton', 'BackupNeovimBox', 'BackupTerminalBox', 'BackupVSCodeBox', 'BackupGitBox', 'BackupDestinationBox', 'BackupBrowseButton', 'BackupMirrorBox', 'PreviewBackupButton', 'DoctorUpdateScoopBox', 'DoctorCleanupScoopBox', 'UninstallAppsList', 'UninstallSearchBox', 'UninstallSourceBox', 'UninstallScanButton', 'UninstallSelectVisibleButton', 'UninstallClearButton', 'UninstallCleanLeftoversBox', 'UninstallRestorePointBox', 'ApplyUninstallButton')) {
             if ($script:Ui.ContainsKey($name)) { $script:Ui[$name].Enabled = -not $Busy }
         }
         $script:Ui.ApplyDebloatButton.Enabled = -not $Busy
         foreach ($box in $script:Ui.DebloatOptions.Values) { $box.Enabled = -not $Busy }
-        $script:Ui.SymlinkConfigBox.Enabled = -not $Busy
     }
     $script:Ui.RunButton.Enabled = -not $Busy
     $script:Ui.CancelButton.Enabled = $Busy
-    $script:Ui.PresetBox.Enabled = -not $Busy
-    $script:Ui.SkipScoopBox.Enabled = -not $Busy
-    $script:Ui.SkipAppsBox.Enabled = -not $Busy
-    $script:Ui.SkipConfigBox.Enabled = -not $Busy
+    foreach ($name in @('PresetBox', 'SkipScoopBox', 'SkipAppsBox', 'SkipConfigBox', 'InstallScoopBox', 'RestoreConfigBox')) {
+        if ($script:Ui.ContainsKey($name) -and $script:Ui[$name]) { $script:Ui[$name].Enabled = -not $Busy }
+    }
+    if ($script:Ui.ContainsKey('SymlinkConfigBox') -and $script:Ui.SymlinkConfigBox) {
+        $canSymlink = if ($script:Ui.ContainsKey('RestoreConfigBox') -and $script:Ui.RestoreConfigBox) {
+            (-not $Busy) -and $script:Ui.RestoreConfigBox.Checked
+        } else {
+            -not $Busy
+        }
+        $script:Ui.SymlinkConfigBox.Enabled = $canSymlink
+    }
     $script:Ui.AppsBox.Enabled = (-not $Busy) -and (Test-GuiAppsRelevant)
     if ($script:Ui.ContainsKey('InstallAppsList')) {
         $canChooseApps = (-not $Busy) -and (Test-GuiAppsRelevant)
-        foreach ($name in @('InstallAppsList', 'SelectInstallAppsButton', 'ClearInstallAppsButton', 'InstallSearchBox', 'ProfileBox', 'ExportProfileButton', 'ImportProfileButton')) {
+        foreach ($name in @('InstallAppsList', 'SelectInstallAppsButton', 'ClearInstallAppsButton', 'InstallSearchBox', 'ProfileBox')) {
             if ($script:Ui.ContainsKey($name)) { $script:Ui[$name].Enabled = $canChooseApps }
         }
-    }
-    if ($script:Ui.ContainsKey('InstallScoopBox')) {
-        $script:Ui.InstallScoopBox.Enabled = -not $Busy
     }
     if ($script:Ui.ContainsKey('InstallScoopNowButton')) {
         if ($Busy) {
@@ -1126,17 +1462,47 @@ function Update-GuiPreview {
     $isDebloat = ($tabIndex -eq 1)
     $isBackup = ($tabIndex -eq 2)
     $isDoctor = ($tabIndex -eq 3)
+    $isUninstall = ($tabIndex -eq 4)
     if ($script:Ui.ContainsKey('ApplyDebloatButton')) {
         $script:Ui.ApplyDebloatButton.Visible = $isDebloat
         if ($script:Ui.ContainsKey('PreviewBackupButton')) {
             $script:Ui.PreviewBackupButton.Visible = $isBackup
         }
-        $script:Ui.RunButton.Text = if ($isDebloat) { '&Preview cleanup' } elseif ($isBackup) { '&Start backup' } elseif ($isDoctor) { '&Run doctor' } else { '&Start install' }
+        if ($script:Ui.ContainsKey('ApplyUninstallButton')) {
+            $script:Ui.ApplyUninstallButton.Visible = $isUninstall
+        }
+        $script:Ui.RunButton.Text = if ($isDebloat) { '&Preview cleanup' } elseif ($isBackup) { '&Start backup' } elseif ($isDoctor) { '&Run doctor' } elseif ($isUninstall) { '&Preview uninstall' } else { '&Start install' }
         $script:Ui.AdminBanner.Visible = $script:IsAdmin -and ($tabIndex -eq 0)
         $script:Ui.RelaunchButton.Visible = $script:IsAdmin -and ($tabIndex -eq 0)
         if ($script:Ui.ContainsKey('AdminStrip')) {
             $script:Ui.AdminStrip.Visible = $script:Ui.AdminBanner.Visible
         }
+    }
+    if ($isUninstall) {
+        $selectedIds = @(if ($script:Ui.ContainsKey('UninstallSelectedApps')) { $script:Ui.UninstallSelectedApps.ToArray() })
+        $totalUninstall = if ($script:Ui.ContainsKey('UninstallCatalog')) { @($script:Ui.UninstallCatalog).Count } else { 0 }
+        if ($script:Ui.ContainsKey('UninstallSelectionLabel')) {
+            $script:Ui.UninstallSelectionLabel.Text = "$($selectedIds.Count) / $totalUninstall apps selected"
+        }
+        $target = Join-Path (Split-Path $script:InstallScript -Parent) 'uninstall-app.ps1'
+        $cleanLeftovers = $script:Ui.ContainsKey('UninstallCleanLeftoversBox') -and $script:Ui.UninstallCleanLeftoversBox.Checked
+        $createRestore = $script:Ui.ContainsKey('UninstallRestorePointBox') -and $script:Ui.UninstallRestorePointBox.Checked
+        $plan = New-GuiUninstallPlan -ScriptPath $target `
+            -Apps $selectedIds `
+            -CleanLeftovers:$cleanLeftovers `
+            -CreateRestorePoint:$createRestore `
+            -DryRun $true
+        $exists = Test-Path -LiteralPath $target
+        $hasSelection = ($selectedIds.Count -gt 0)
+        $script:Ui.PreviewBox.Text = if (-not $exists) { "(missing) $target" } elseif (-not $hasSelection) { 'Click "Scan PC" and select one or more installed apps to preview removal.' } else { $plan.CommandLine }
+        $script:Ui.PreviewBox.ForeColor = if ($exists) { [System.Drawing.Color]::Black } else { [System.Drawing.Color]::Red }
+        $canRun = $exists -and $hasSelection -and (-not $script:Running)
+        $script:Ui.RunButton.Enabled = $canRun
+        if ($script:Ui.ContainsKey('ApplyUninstallButton')) {
+            $script:Ui.ApplyUninstallButton.Enabled = $canRun
+        }
+        $script:Preview = if ($exists -and $hasSelection) { $plan } else { $null }
+        return
     }
     if ($isDoctor) {
         $target = Join-Path (Split-Path $script:InstallScript -Parent) 'doctor.ps1'
@@ -1216,7 +1582,19 @@ function Update-GuiPreview {
         return
     }
 
-    if ($key -eq 'Custom') {
+    if ($script:Ui.ContainsKey('RestoreConfigBox') -and $script:Ui.RestoreConfigBox) {
+        $restoreConfig = [bool]$script:Ui.RestoreConfigBox.Checked
+        $symlinkConfig = $restoreConfig -and [bool]$script:Ui.SymlinkConfigBox.Checked
+        $script:Ui.SymlinkConfigBox.Enabled = (-not $script:Running) -and $restoreConfig
+        $flags = @{
+            SkipScoop     = -not [bool]$script:Ui.InstallScoopBox.Checked
+            SkipApps      = ($apps.Count -eq 0)
+            SkipConfig    = -not $restoreConfig
+            SymlinkConfig = $symlinkConfig
+        }
+        $key = 'Custom'
+    }
+    elseif ($key -eq 'Custom') {
         $flags = @{
             SkipScoop     = [bool]$script:Ui.SkipScoopBox.Checked
             SkipApps      = [bool]$script:Ui.SkipAppsBox.Checked
@@ -1251,13 +1629,8 @@ function Update-GuiPreview {
             $configText = if ($flags.SymlinkConfig) { 'Link PowerShell config' } else { 'Copy PowerShell config' }
             $steps.Add($configText)
         }
-        $summary = if ($steps.Count) { $steps -join '  /  ' } else { 'Scoop, apps and config are skipped.' }
-        $script:Ui.PlanSummaryLabel.Text = "$summary`nEvery run also performs Windows environment setup. Review the command before starting."
-        $script:Ui.AppsHint.Text = if (Test-GuiAppsRelevant) {
-            'Separate apps with commas in Additional apps for extra bucket/app or winget:id entries.'
-        } else {
-            'Select a preset or clear Skip Apps to choose individual packages.'
-        }
+        $summary = if ($steps.Count) { $steps -join '  |  ' } else { 'Scoop, apps and config are skipped.' }
+        $script:Ui.PlanSummaryLabel.Text = "$summary`r`n`r`nWindows environment setup runs automatically. Review the command below before starting."
     }
     $script:Ui.PreviewBox.Text = $plan.CommandLine
     $script:Ui.PreviewBox.ForeColor = [System.Drawing.Color]::Black
@@ -1265,7 +1638,7 @@ function Update-GuiPreview {
     $script:Ui.AppsBox.Enabled = (-not $script:Running) -and (Test-GuiAppsRelevant)
     if ($script:Ui.ContainsKey('InstallAppsList')) {
         $canChooseApps = (-not $script:Running) -and (Test-GuiAppsRelevant)
-        foreach ($name in @('InstallAppsList', 'SelectInstallAppsButton', 'ClearInstallAppsButton', 'InstallSearchBox', 'ProfileBox', 'ExportProfileButton', 'ImportProfileButton')) {
+        foreach ($name in @('InstallAppsList', 'SelectInstallAppsButton', 'ClearInstallAppsButton', 'InstallSearchBox', 'ProfileBox')) {
             if ($script:Ui.ContainsKey($name)) { $script:Ui[$name].Enabled = $canChooseApps }
         }
     }
@@ -1319,7 +1692,8 @@ function Invoke-GuiRunClick {
     param(
         [switch] $ApplyDebloat,
         [switch] $InstallScoopOnly,
-        [switch] $PreviewBackup
+        [switch] $PreviewBackup,
+        [switch] $ApplyUninstall
     )
     if ($script:Running) { return }
     Update-GuiPreview
@@ -1342,6 +1716,7 @@ function Invoke-GuiRunClick {
         $isDebloat = $false
         $isBackup = $false
         $isDoctor = $false
+        $isUninstall = $false
         $targetScript = $script:InstallScript
         $title = 'Install Scoop'
         $promptText = "Scoop is not installed yet. Install Scoop now?`r`n`r`n$($plan.CommandLine)"
@@ -1353,6 +1728,7 @@ function Invoke-GuiRunClick {
         $isDebloat = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'Debloat'
         $isBackup = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'Backup'
         $isDoctor = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'Doctor'
+        $isUninstall = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'Uninstall'
         $targetScript = $script:InstallScript
         $title = 'Confirm install'
         $promptText = "Run this command?`r`n`r`n$($plan.CommandLine)"
@@ -1382,6 +1758,35 @@ function Invoke-GuiRunClick {
             $title = 'Run doctor'
             $promptText = "Run Windots Doctor & Maintenance?`r`n`r`n$($plan.CommandLine)"
         }
+        elseif ($isUninstall) {
+            $targetScript = $plan.ScriptPath
+            if ($ApplyUninstall) {
+                if ((-not $script:IsAdmin) -and $plan.CreateRestorePoint) {
+                    [void](Show-GuiPrompt -Text 'Creating a System Restore point requires administrator rights. Open PowerShell as administrator and launch the GUI again, or clear the restore point option.' -Title 'Administrator required' -Buttons 'OK' -Icon 'Warning')
+                    return
+                }
+                if (-not $script:IsAdmin -and $script:Ui.ContainsKey('UninstallCatalog')) {
+                    $machineSelected = @($script:Ui.UninstallCatalog | Where-Object { $_.Scope -eq 'Machine' -and $plan.Apps -contains $_.Id })
+                    if ($machineSelected.Count -gt 0) {
+                        $names = ($machineSelected | ForEach-Object { $_.Name }) -join ', '
+                        [void](Show-GuiPrompt -Text "The following machine-wide (HKLM) app(s) require administrator rights to uninstall:`r`n$names`r`n`r`nRelaunch the GUI from an elevated PowerShell window, or uncheck them to uninstall per-user apps only." -Title 'Administrator required' -Buttons 'OK' -Icon 'Warning')
+                        return
+                    }
+                }
+                $plan = New-GuiUninstallPlan -ScriptPath $targetScript `
+                    -Apps $plan.Apps `
+                    -CleanLeftovers:$plan.CleanLeftovers `
+                    -CreateRestorePoint:$plan.CreateRestorePoint `
+                    -DryRun $false
+                $leftoverNote = if ($plan.CleanLeftovers) { 'Leftover files & app data will also be purged.' } else { 'Leftover files will not be deleted.' }
+                $title = 'Confirm clean uninstall'
+                $promptText = "Permanently uninstall $($plan.Apps.Count) selected app(s)? $leftoverNote`r`n`r`nPreview uninstall first to inspect commands and leftover folders. This action cannot be undone.`r`n`r`n$($plan.CommandLine)"
+            }
+            else {
+                $title = 'Preview uninstall'
+                $promptText = "Preview uninstall commands and leftover directories for $($plan.Apps.Count) selected app(s). Nothing will be changed.`r`n`r`n$($plan.CommandLine)"
+            }
+        }
         elseif ($isDebloat) {
             $targetScript = $plan.ScriptPath
             if ($ApplyDebloat) {
@@ -1406,7 +1811,7 @@ function Invoke-GuiRunClick {
     $answer = Show-GuiPrompt -Text $promptText -Title $title -Buttons 'YesNo' -Icon 'Question'
     if ($answer -ne 'Yes') { return }
 
-    if ((-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and $script:IsAdmin -and (-not $plan.SkipScoop)) {
+    if ((-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and (-not $isUninstall) -and $script:IsAdmin -and (-not $plan.SkipScoop)) {
         $elevated = Show-GuiPrompt -Text "This plan still installs Scoop, and install.ps1 refuses to do that from an elevated window.`r`n`r`nShow how to open a normal terminal?`r`n`r`nChoose No to stay here and tick 'Skip Scoop' (the config and app steps run fine elevated)." -Title 'Scoop needs a normal window' -Buttons 'YesNo' -Icon 'Warning'
         if ($elevated -eq 'Yes') {
             Start-GuiRelaunch
@@ -1421,7 +1826,7 @@ function Invoke-GuiRunClick {
     $script:Ui.PreviewBox.Text = $plan.CommandLine
     $script:Ui.LogBox.Clear()
     Add-GuiLogLine -Line "# $($plan.CommandLine)"
-    if ($script:IsAdmin -and (-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor)) {
+    if ($script:IsAdmin -and (-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and (-not $isUninstall)) {
         Add-GuiLogLine -Line '[warn] elevated window: fine for the config/app steps, install.ps1 only refuses Scoop.'
     }
 
@@ -1448,8 +1853,8 @@ function Invoke-GuiRunClick {
     # A close that was queued for the previous run must never shut this one down.
     $script:ClosePending = $false
     $script:Run = @{
-        Kind        = if ($isDebloat) { 'Debloat' } elseif ($isBackup) { 'Backup' } elseif ($isDoctor) { 'Doctor' } else { 'Install' }
-        DryRun      = if ($isDebloat -or $isBackup) { [bool]$plan.DryRun } else { $false }
+        Kind        = if ($isDebloat) { 'Debloat' } elseif ($isBackup) { 'Backup' } elseif ($isDoctor) { 'Doctor' } elseif ($isUninstall) { 'Uninstall' } else { 'Install' }
+        DryRun      = if ($isDebloat -or $isBackup -or $isUninstall) { [bool]$plan.DryRun } else { $false }
         Child       = $child
         StartTime   = Get-Date
         Exited      = $false
@@ -1712,98 +2117,27 @@ function New-WindotsForm {
     $installGroup.Name = 'InstallGroup'
     $installGroup.Dock = 'Fill'
     $installGroup.BackColor = [System.Drawing.Color]::White
-    $installGroup.Padding = [System.Windows.Forms.Padding]::new(12)
+    $installGroup.Padding = [System.Windows.Forms.Padding]::new(14, 12, 14, 10)
 
-    $installGrid = [System.Windows.Forms.TableLayoutPanel]::new()
-    $installGrid.Dock = 'Fill'
-    $installGrid.ColumnCount = 1
-    $installGrid.RowCount = 2
-    [void]$installGrid.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    [void]$installGrid.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 50))
-    [void]$installGrid.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    $installGroup.Controls.Add($installGrid)
-
-    # Top preset + flags toolbar inside Install tab
-    $toolbarPanel = [System.Windows.Forms.Panel]::new()
-    $toolbarPanel.Name = 'InstallToolbar'
-    $toolbarPanel.Dock = 'Fill'
-    $toolbarPanel.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
-    $toolbarPanel.BorderStyle = 'FixedSingle'
-    $toolbarPanel.Padding = [System.Windows.Forms.Padding]::new(10, 6, 10, 6)
-    $toolbarPanel.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 10)
-    $installGrid.Controls.Add($toolbarPanel, 0, 0)
-
-    $toolbarFlow = [System.Windows.Forms.FlowLayoutPanel]::new()
-    $toolbarFlow.Dock = 'Fill'
-    $toolbarFlow.FlowDirection = 'LeftToRight'
-    $toolbarFlow.WrapContents = $false
-    $toolbarFlow.BackColor = [System.Drawing.Color]::Transparent
-    $toolbarPanel.Controls.Add($toolbarFlow)
-
-    $presetLabel = [System.Windows.Forms.Label]::new()
-    $presetLabel.Name = 'PresetLabel'
-    $presetLabel.AutoSize = $true
-    $presetLabel.Font = [System.Drawing.Font]::new('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
-    $presetLabel.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
-    $presetLabel.Text = 'Preset'
-    $presetLabel.Margin = [System.Windows.Forms.Padding]::new(0, 5, 8, 0)
-    $toolbarFlow.Controls.Add($presetLabel)
-
-    $presetBox = [System.Windows.Forms.ComboBox]::new()
-    $presetBox.Name = 'PresetBox'
-    $presetBox.DropDownStyle = 'DropDownList'
-    $presetBox.Size = [System.Drawing.Size]::new(175, 25)
-    $presetBox.Margin = [System.Windows.Forms.Padding]::new(0, 2, 20, 0)
-    foreach ($label in $script:PresetLabels) { [void]$presetBox.Items.Add($label) }
-    $toolbarFlow.Controls.Add($presetBox)
-
-    $skipScoopBox = [System.Windows.Forms.CheckBox]::new()
-    $skipScoopBox.Name = 'SkipScoopBox'
-    $skipScoopBox.Text = 'Skip Scoop'
-    $skipScoopBox.AutoSize = $true
-    $skipScoopBox.Margin = [System.Windows.Forms.Padding]::new(0, 5, 16, 0)
-    $toolbarFlow.Controls.Add($skipScoopBox)
-
-    $skipAppsBox = [System.Windows.Forms.CheckBox]::new()
-    $skipAppsBox.Name = 'SkipAppsBox'
-    $skipAppsBox.Text = 'Skip Apps'
-    $skipAppsBox.AutoSize = $true
-    $skipAppsBox.Margin = [System.Windows.Forms.Padding]::new(0, 5, 16, 0)
-    $toolbarFlow.Controls.Add($skipAppsBox)
-
-    $skipConfigBox = [System.Windows.Forms.CheckBox]::new()
-    $skipConfigBox.Name = 'SkipConfigBox'
-    $skipConfigBox.Text = 'Skip config'
-    $skipConfigBox.AutoSize = $true
-    $skipConfigBox.Margin = [System.Windows.Forms.Padding]::new(0, 5, 16, 0)
-    $toolbarFlow.Controls.Add($skipConfigBox)
-
-    $symlinkConfigBox = [System.Windows.Forms.CheckBox]::new()
-    $symlinkConfigBox.Name = 'SymlinkConfigBox'
-    $symlinkConfigBox.Text = 'Symlink config'
-    $symlinkConfigBox.AutoSize = $true
-    $symlinkConfigBox.Margin = [System.Windows.Forms.Padding]::new(0, 5, 0, 0)
-    $toolbarFlow.Controls.Add($symlinkConfigBox)
-
-    # Install tab body: 2 balanced columns (Packages left | Additional apps + Plan summary right)
+    # Clean 2-column Install layout: Packages left (52%) | Options & Summary right (48%)
     $installBody = [System.Windows.Forms.TableLayoutPanel]::new()
     $installBody.Dock = 'Fill'
     $installBody.ColumnCount = 2
     $installBody.RowCount = 1
-    [void]$installBody.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 46))
-    [void]$installBody.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 54))
+    [void]$installBody.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 52))
+    [void]$installBody.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 48))
     [void]$installBody.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    $installGrid.Controls.Add($installBody, 0, 1)
+    $installGroup.Controls.Add($installBody)
 
-    # Install left column
+    # Install left column: packages checklist + search/profile + quick select
     $installLeft = [System.Windows.Forms.TableLayoutPanel]::new()
     $installLeft.Dock = 'Fill'
     $installLeft.ColumnCount = 1
     $installLeft.RowCount = 4
-    $installLeft.Margin = [System.Windows.Forms.Padding]::new(0, 0, 12, 0)
+    $installLeft.Margin = [System.Windows.Forms.Padding]::new(0, 0, 14, 0)
     [void]$installLeft.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
     [void]$installLeft.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
-    [void]$installLeft.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 30))
+    [void]$installLeft.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 32))
     [void]$installLeft.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
     [void]$installLeft.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 40))
     $installBody.Controls.Add($installLeft, 0, 0)
@@ -1813,16 +2147,16 @@ function New-WindotsForm {
     $installListHeader.AutoSize = $true
     $installListHeader.ColumnCount = 2
     $installListHeader.RowCount = 1
-    $installListHeader.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 4)
-    [void]$installListHeader.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 50))
-    [void]$installListHeader.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 50))
+    $installListHeader.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 6)
+    [void]$installListHeader.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 55))
+    [void]$installListHeader.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 45))
     [void]$installListHeader.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
     $installLeft.Controls.Add($installListHeader, 0, 0)
 
     $packagesTitle = [System.Windows.Forms.Label]::new()
     $packagesTitle.Name = 'InstallPackagesTitle'
     $packagesTitle.Text = 'Packages to install'
-    $packagesTitle.Font = [System.Drawing.Font]::new('Segoe UI', 9.25, [System.Drawing.FontStyle]::Bold)
+    $packagesTitle.Font = [System.Drawing.Font]::new('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
     $packagesTitle.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
     $packagesTitle.AutoSize = $true
     $packagesTitle.Dock = 'Left'
@@ -1837,15 +2171,36 @@ function New-WindotsForm {
     $script:Ui.InstallSelectionLabel = $installSelectionLabel
     $installListHeader.Controls.Add($installSelectionLabel, 1, 0)
 
+    $installFilterRow = [System.Windows.Forms.TableLayoutPanel]::new()
+    $installFilterRow.Dock = 'Fill'
+    $installFilterRow.ColumnCount = 2
+    $installFilterRow.RowCount = 1
+    $installFilterRow.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 4)
+    [void]$installFilterRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$installFilterRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Absolute, 132))
+    [void]$installFilterRow.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $installLeft.Controls.Add($installFilterRow, 0, 1)
+
     $installSearchBox = [System.Windows.Forms.TextBox]::new()
     $installSearchBox.Name = 'InstallSearchBox'
-    $installSearchBox.Dock = 'Top'
+    $installSearchBox.Dock = 'Fill'
     $installSearchBox.BorderStyle = 'FixedSingle'
     $installSearchBox.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
-    $installSearchBox.PlaceholderText = 'Search packages (name, bucket, category)...'
-    $installSearchBox.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 4)
+    $installSearchBox.PlaceholderText = 'Search packages...'
+    $installSearchBox.Margin = [System.Windows.Forms.Padding]::new(0, 2, 8, 0)
     $installSearchBox.Add_TextChanged({ Update-GuiInstallAppList })
-    $installLeft.Controls.Add($installSearchBox, 0, 1)
+    $installFilterRow.Controls.Add($installSearchBox, 0, 0)
+
+    $script:AppProfiles = Get-GuiAppProfile
+    $profileBox = [System.Windows.Forms.ComboBox]::new()
+    $profileBox.Name = 'ProfileBox'
+    $profileBox.DropDownStyle = 'DropDownList'
+    $profileBox.Dock = 'Fill'
+    $profileBox.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
+    $profileBox.Margin = [System.Windows.Forms.Padding]::new(0, 1, 0, 0)
+    foreach ($profileName in $script:AppProfiles.Keys) { [void]$profileBox.Items.Add($profileName) }
+    if ($profileBox.Items.Count -gt 0) { $profileBox.SelectedIndex = 0 }
+    $installFilterRow.Controls.Add($profileBox, 1, 0)
 
     $installAppsList = [System.Windows.Forms.CheckedListBox]::new()
     $installAppsList.Name = 'InstallAppsList'
@@ -1916,38 +2271,47 @@ function New-WindotsForm {
     $installButtons.Controls.Add($selectInstallAppsButton)
     $installButtons.Controls.Add($clearInstallAppsButton)
 
-    # Install right column
+    # Install right column: unified options card + extra apps + summary
     $installRight = [System.Windows.Forms.TableLayoutPanel]::new()
     $installRight.Dock = 'Fill'
     $installRight.ColumnCount = 1
-    $installRight.RowCount = 7
+    $installRight.RowCount = 6
     $installRight.Margin = [System.Windows.Forms.Padding]::new(4, 0, 0, 0)
     [void]$installRight.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    [void]$installRight.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 46))
-    [void]$installRight.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 42))
     [void]$installRight.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
-    [void]$installRight.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 28))
+    [void]$installRight.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 106))
     [void]$installRight.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$installRight.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 30))
     [void]$installRight.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
     [void]$installRight.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
     $installBody.Controls.Add($installRight, 1, 0)
 
-    # Scoop auto-install option & status card
-    $scoopCard = [System.Windows.Forms.TableLayoutPanel]::new()
-    $scoopCard.Name = 'ScoopOptionCard'
-    $scoopCard.Dock = 'Fill'
-    $scoopCard.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
-    $scoopCard.CellBorderStyle = 'None'
-    $scoopCard.BorderStyle = 'FixedSingle'
-    $scoopCard.Padding = [System.Windows.Forms.Padding]::new(10, 5, 8, 5)
-    $scoopCard.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 6)
-    $scoopCard.ColumnCount = 3
-    $scoopCard.RowCount = 1
-    [void]$scoopCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    [void]$scoopCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
-    [void]$scoopCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
-    [void]$scoopCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    $installRight.Controls.Add($scoopCard, 0, 0)
+    $optionsHeading = [System.Windows.Forms.Label]::new()
+    $optionsHeading.Name = 'InstallOptionsTitle'
+    $optionsHeading.Text = 'Install options'
+    $optionsHeading.Font = [System.Drawing.Font]::new('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+    $optionsHeading.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $optionsHeading.AutoSize = $true
+    $optionsHeading.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 6)
+    $installRight.Controls.Add($optionsHeading, 0, 0)
+
+    # Unified Scoop & PowerShell config options card
+    $optionsCard = [System.Windows.Forms.TableLayoutPanel]::new()
+    $optionsCard.Name = 'ScoopOptionCard'
+    $optionsCard.Dock = 'Fill'
+    $optionsCard.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
+    $optionsCard.BorderStyle = 'FixedSingle'
+    $optionsCard.Padding = [System.Windows.Forms.Padding]::new(12, 8, 10, 8)
+    $optionsCard.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 10)
+    $optionsCard.ColumnCount = 3
+    $optionsCard.RowCount = 3
+    [void]$optionsCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$optionsCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$optionsCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$optionsCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 30))
+    [void]$optionsCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 28))
+    [void]$optionsCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 26))
+    $installRight.Controls.Add($optionsCard, 0, 1)
 
     $installScoopBox = [System.Windows.Forms.CheckBox]::new()
     $installScoopBox.Name = 'InstallScoopBox'
@@ -1957,88 +2321,55 @@ function New-WindotsForm {
     $installScoopBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
     $installScoopBox.Font = [System.Drawing.Font]::new('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
     $installScoopBox.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
-    $scoopCard.Controls.Add($installScoopBox, 0, 0)
+    $optionsCard.Controls.Add($installScoopBox, 0, 0)
 
     $scoopStatusLabel = [System.Windows.Forms.Label]::new()
     $scoopStatusLabel.Name = 'ScoopStatusLabel'
     $scoopStatusLabel.AutoSize = $true
     $scoopStatusLabel.Anchor = [System.Windows.Forms.AnchorStyles]'Right'
     $scoopStatusLabel.Font = [System.Drawing.Font]::new('Segoe UI', 8.5, [System.Drawing.FontStyle]::Bold)
-    $scoopStatusLabel.Margin = [System.Windows.Forms.Padding]::new(6, 0, 10, 0)
+    $scoopStatusLabel.Margin = [System.Windows.Forms.Padding]::new(6, 0, 8, 0)
     $scoopStatusLabel.Text = 'Scoop: Checking...'
-    $scoopCard.Controls.Add($scoopStatusLabel, 1, 0)
+    $optionsCard.Controls.Add($scoopStatusLabel, 1, 0)
 
     $installScoopNowButton = [System.Windows.Forms.Button]::new()
     $installScoopNowButton.Name = 'InstallScoopNowButton'
     $installScoopNowButton.Text = 'Install Scoop'
-    $installScoopNowButton.Size = [System.Drawing.Size]::new(104, 26)
+    $installScoopNowButton.Size = [System.Drawing.Size]::new(98, 25)
     $installScoopNowButton.Anchor = [System.Windows.Forms.AnchorStyles]'Right'
     $installScoopNowButton.Margin = [System.Windows.Forms.Padding]::new(0)
     Set-GuiButtonStyle -Button $installScoopNowButton -Variant 'Secondary'
-    $scoopCard.Controls.Add($installScoopNowButton, 2, 0)
+    $optionsCard.Controls.Add($installScoopNowButton, 2, 0)
 
-    # Profile selector + Export/Import JSON strip
-    $profileCard = [System.Windows.Forms.TableLayoutPanel]::new()
-    $profileCard.Name = 'ProfileCard'
-    $profileCard.Dock = 'Fill'
-    $profileCard.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
-    $profileCard.BorderStyle = 'FixedSingle'
-    $profileCard.Padding = [System.Windows.Forms.Padding]::new(10, 4, 8, 4)
-    $profileCard.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 6)
-    $profileCard.ColumnCount = 4
-    $profileCard.RowCount = 1
-    [void]$profileCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
-    [void]$profileCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    [void]$profileCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
-    [void]$profileCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
-    [void]$profileCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    $installRight.Controls.Add($profileCard, 0, 1)
+    $restoreConfigBox = [System.Windows.Forms.CheckBox]::new()
+    $restoreConfigBox.Name = 'RestoreConfigBox'
+    $restoreConfigBox.Text = 'Restore PowerShell & editor config'
+    $restoreConfigBox.UseMnemonic = $false
+    $restoreConfigBox.AutoSize = $true
+    $restoreConfigBox.Checked = $true
+    $restoreConfigBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $restoreConfigBox.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $optionsCard.Controls.Add($restoreConfigBox, 0, 1)
+    $optionsCard.SetColumnSpan($restoreConfigBox, 3)
 
-    $profileLabel = [System.Windows.Forms.Label]::new()
-    $profileLabel.Name = 'ProfileLabel'
-    $profileLabel.Text = 'App profile'
-    $profileLabel.AutoSize = $true
-    $profileLabel.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
-    $profileLabel.Font = [System.Drawing.Font]::new('Segoe UI', 8.75, [System.Drawing.FontStyle]::Bold)
-    $profileLabel.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
-    $profileLabel.Margin = [System.Windows.Forms.Padding]::new(0, 0, 8, 0)
-    $profileCard.Controls.Add($profileLabel, 0, 0)
-
-    $script:AppProfiles = Get-GuiAppProfile
-    $profileBox = [System.Windows.Forms.ComboBox]::new()
-    $profileBox.Name = 'ProfileBox'
-    $profileBox.DropDownStyle = 'DropDownList'
-    $profileBox.Dock = 'Fill'
-    $profileBox.Margin = [System.Windows.Forms.Padding]::new(0, 1, 8, 0)
-    foreach ($profileName in $script:AppProfiles.Keys) { [void]$profileBox.Items.Add($profileName) }
-    if ($profileBox.Items.Count -gt 0) { $profileBox.SelectedIndex = 0 }
-    $profileCard.Controls.Add($profileBox, 1, 0)
-
-    $exportProfileButton = [System.Windows.Forms.Button]::new()
-    $exportProfileButton.Name = 'ExportProfileButton'
-    $exportProfileButton.Text = 'Export...'
-    $exportProfileButton.Size = [System.Drawing.Size]::new(76, 25)
-    $exportProfileButton.Anchor = [System.Windows.Forms.AnchorStyles]'Right'
-    $exportProfileButton.Margin = [System.Windows.Forms.Padding]::new(0, 0, 6, 0)
-    Set-GuiButtonStyle -Button $exportProfileButton -Variant 'Secondary'
-    $profileCard.Controls.Add($exportProfileButton, 2, 0)
-
-    $importProfileButton = [System.Windows.Forms.Button]::new()
-    $importProfileButton.Name = 'ImportProfileButton'
-    $importProfileButton.Text = 'Import...'
-    $importProfileButton.Size = [System.Drawing.Size]::new(76, 25)
-    $importProfileButton.Anchor = [System.Windows.Forms.AnchorStyles]'Right'
-    $importProfileButton.Margin = [System.Windows.Forms.Padding]::new(0)
-    Set-GuiButtonStyle -Button $importProfileButton -Variant 'Secondary'
-    $profileCard.Controls.Add($importProfileButton, 3, 0)
+    $symlinkConfigBox = [System.Windows.Forms.CheckBox]::new()
+    $symlinkConfigBox.Name = 'SymlinkConfigBox'
+    $symlinkConfigBox.Text = 'Use symlink instead of copying files'
+    $symlinkConfigBox.AutoSize = $true
+    $symlinkConfigBox.Checked = $false
+    $symlinkConfigBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $symlinkConfigBox.Margin = [System.Windows.Forms.Padding]::new(22, 0, 0, 0)
+    $symlinkConfigBox.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+    $optionsCard.Controls.Add($symlinkConfigBox, 0, 2)
+    $optionsCard.SetColumnSpan($symlinkConfigBox, 3)
 
     $appsLabel = [System.Windows.Forms.Label]::new()
     $appsLabel.Name = 'AppsLabel'
     $appsLabel.AutoSize = $true
     $appsLabel.Font = [System.Drawing.Font]::new('Segoe UI', 9.25, [System.Drawing.FontStyle]::Bold)
     $appsLabel.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
-    $appsLabel.Text = 'Additional apps (bucket/app or winget:id)'
-    $appsLabel.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 3)
+    $appsLabel.Text = 'Additional apps (optional)'
+    $appsLabel.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 4)
     $installRight.Controls.Add($appsLabel, 0, 2)
 
     $appsBox = [System.Windows.Forms.TextBox]::new()
@@ -2052,32 +2383,20 @@ function New-WindotsForm {
     $appsHint = [System.Windows.Forms.Label]::new()
     $appsHint.Name = 'AppsHint'
     $appsHint.Dock = 'Top'
-    $appsHint.MaximumSize = [System.Drawing.Size]::new(0, 0)
     $appsHint.AutoSize = $true
     $appsHint.Font = [System.Drawing.Font]::new('Segoe UI', 8.5)
     $appsHint.ForeColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
-    $appsHint.Margin = [System.Windows.Forms.Padding]::new(0, 1, 0, 2)
-    $appsHint.Text = 'Extra bucket/app or winget:id entries; separate with commas.'
+    $appsHint.Margin = [System.Windows.Forms.Padding]::new(0, 2, 0, 10)
+    $appsHint.Text = 'Separate apps with commas (Scoop bucket/app or winget:id).'
     $installRight.Controls.Add($appsHint, 0, 4)
-
-    $installSelectionHint = [System.Windows.Forms.Label]::new()
-    $installSelectionHint.Name = 'InstallSelectionHint'
-    $installSelectionHint.Dock = 'Top'
-    $installSelectionHint.AutoSize = $true
-    $installSelectionHint.Font = [System.Drawing.Font]::new('Segoe UI', 8.5)
-    $installSelectionHint.ForeColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
-    $installSelectionHint.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 6)
-    $installSelectionHint.Text = 'Clear the checklist to skip app installation while keeping the other selected setup steps.'
-    $script:Ui.InstallSelectionHint = $installSelectionHint
-    $installRight.Controls.Add($installSelectionHint, 0, 5)
 
     $summaryCard = [System.Windows.Forms.Panel]::new()
     $summaryCard.Name = 'PlanSummaryCard'
     $summaryCard.Dock = 'Fill'
     $summaryCard.BackColor = [System.Drawing.Color]::FromArgb(239, 246, 255)
     $summaryCard.BorderStyle = 'FixedSingle'
-    $summaryCard.Padding = [System.Windows.Forms.Padding]::new(10, 6, 10, 6)
-    $installRight.Controls.Add($summaryCard, 0, 6)
+    $summaryCard.Padding = [System.Windows.Forms.Padding]::new(12, 8, 12, 8)
+    $installRight.Controls.Add($summaryCard, 0, 5)
 
     $summaryTitle = [System.Windows.Forms.Label]::new()
     $summaryTitle.Name = 'PlanSummaryTitle'
@@ -2196,6 +2515,16 @@ function New-WindotsForm {
     $previewBackupButton.Add_Click({ Invoke-GuiRunClick -PreviewBackup })
     $primaryActions.Controls.Add($previewBackupButton)
 
+    $applyUninstallButton = [System.Windows.Forms.Button]::new()
+    $applyUninstallButton.Name = 'ApplyUninstallButton'
+    $applyUninstallButton.Text = '&Uninstall selected...'
+    $applyUninstallButton.Size = [System.Drawing.Size]::new(160, 30)
+    $applyUninstallButton.Margin = [System.Windows.Forms.Padding]::new(0, 0, 8, 0)
+    $applyUninstallButton.Visible = $false
+    Set-GuiButtonStyle -Button $applyUninstallButton -Variant 'Danger'
+    $applyUninstallButton.Add_Click({ Invoke-GuiRunClick -ApplyUninstall })
+    $primaryActions.Controls.Add($applyUninstallButton)
+
     $cancelButton = [System.Windows.Forms.Button]::new()
     $cancelButton.Name = 'CancelButton'
     $cancelButton.Text = 'S&top'
@@ -2300,16 +2629,11 @@ function New-WindotsForm {
         AdminStrip              = $adminStrip
         AdminBanner             = $adminBanner
         RelaunchButton          = $relaunchButton
-        PresetBox               = $presetBox
         ProfileBox              = $profileBox
-        ExportProfileButton     = $exportProfileButton
-        ImportProfileButton     = $importProfileButton
-        SkipScoopBox            = $skipScoopBox
         InstallScoopBox         = $installScoopBox
         ScoopStatusLabel        = $scoopStatusLabel
         InstallScoopNowButton   = $installScoopNowButton
-        SkipAppsBox             = $skipAppsBox
-        SkipConfigBox           = $skipConfigBox
+        RestoreConfigBox        = $restoreConfigBox
         SymlinkConfigBox        = $symlinkConfigBox
         AppsBox                 = $appsBox
         InstallSearchBox        = $installSearchBox
@@ -2326,6 +2650,7 @@ function New-WindotsForm {
         RunButton               = $runButton
         ApplyDebloatButton      = $applyDebloatButton
         PreviewBackupButton     = $previewBackupButton
+        ApplyUninstallButton    = $applyUninstallButton
         CancelButton            = $cancelButton
         LogButton               = $logButton
         LogBox                  = $logBox
@@ -2344,6 +2669,8 @@ function New-WindotsForm {
     $backupTab.BackColor = [System.Drawing.Color]::White
     $doctorTab = [System.Windows.Forms.TabPage]::new('Doctor && Maintenance')
     $doctorTab.BackColor = [System.Drawing.Color]::White
+    $uninstallTab = [System.Windows.Forms.TabPage]::new('Uninstall Apps')
+    $uninstallTab.BackColor = [System.Drawing.Color]::White
     $installTab.Controls.Add($installGroup)
     $debloatPanel = New-GuiDebloatPanel
     $debloatTab.Controls.Add($debloatPanel)
@@ -2351,10 +2678,13 @@ function New-WindotsForm {
     $backupTab.Controls.Add($backupPanel)
     $doctorPanel = New-GuiDoctorPanel
     $doctorTab.Controls.Add($doctorPanel)
+    $uninstallPanel = New-GuiUninstallPanel
+    $uninstallTab.Controls.Add($uninstallPanel)
     $taskTabs.TabPages.Add($installTab)
     $taskTabs.TabPages.Add($debloatTab)
     $taskTabs.TabPages.Add($backupTab)
     $taskTabs.TabPages.Add($doctorTab)
+    $taskTabs.TabPages.Add($uninstallTab)
     $tabsHost.Controls.Add($taskTabs)
     $script:Ui.TaskTabs = $taskTabs
     $taskTabs.Add_SelectedIndexChanged({ Update-GuiPreview })
@@ -2369,88 +2699,23 @@ function New-WindotsForm {
             Apply-GuiAppProfileSelection -Apps $script:AppProfiles[$selectedName].Apps
         }
     })
-    $exportProfileButton.Add_Click({
-        $dialog = [System.Windows.Forms.SaveFileDialog]::new()
-        try {
-            $dialog.Title = 'Export Windots app profile'
-            $dialog.Filter = 'JSON files (*.json)|*.json'
-            $dialog.FileName = 'windots-profile.json'
-            $dialog.InitialDirectory = $script:RepoRoot
-            if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-                $selectedApps = @($script:Ui.InstallSelectedApps.ToArray())
-                $additional = [string]$script:Ui.AppsBox.Text
-                Export-GuiAppProfile -Path $dialog.FileName -Apps $selectedApps -AdditionalApps $additional -Preset (Get-GuiSelectedPreset) | Out-Null
-                Add-GuiLogLine -Line "[ok] Exported profile ($($selectedApps.Count) selected apps) to $($dialog.FileName)"
-                Set-GuiStatus -Text 'Profile exported' -Color ([System.Drawing.Color]::DarkGreen)
-            }
-        }
-        catch {
-            [void](Show-GuiPrompt -Text "Failed to export profile: $($_.Exception.Message)" -Title 'Export profile' -Buttons 'OK' -Icon 'Error')
-        }
-        finally {
-            $dialog.Dispose()
-        }
-    })
-    $importProfileButton.Add_Click({
-        $dialog = [System.Windows.Forms.OpenFileDialog]::new()
-        try {
-            $dialog.Title = 'Import Windots app profile'
-            $dialog.Filter = 'JSON files (*.json)|*.json'
-            $dialog.InitialDirectory = $script:RepoRoot
-            if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-                $loaded = Import-GuiAppProfile -Path $dialog.FileName
-                Apply-GuiAppProfileSelection -Apps $loaded.Apps -AdditionalApps $loaded.AdditionalApps
-                Add-GuiLogLine -Line "[ok] Imported profile ($($loaded.Apps.Count) apps) from $($dialog.FileName)"
-                Set-GuiStatus -Text 'Profile imported' -Color ([System.Drawing.Color]::DarkGreen)
-            }
-        }
-        catch {
-            [void](Show-GuiPrompt -Text "Failed to import profile: $($_.Exception.Message)" -Title 'Import profile' -Buttons 'OK' -Icon 'Error')
-        }
-        finally {
-            $dialog.Dispose()
-        }
-    })
-    $presetBox.Add_SelectedIndexChanged({
-            if ($script:Updating) { return }
-            $script:Updating = $true
-            try { Set-GuiPresetControls } finally { $script:Updating = $false }
-            Update-GuiPreview
-        })
-
-    $switchHandler = {
-        if ($script:Updating) { return }
-        $script:Updating = $true
-        try {
-            if ($script:Ui.ContainsKey('InstallScoopBox')) {
-                $script:Ui.InstallScoopBox.Checked = -not $script:Ui.SkipScoopBox.Checked
-            }
-            $customIndex = $script:PresetKeys.IndexOf('Custom')
-            if ($script:Ui.PresetBox.SelectedIndex -ne $customIndex) {
-                $script:Ui.PresetBox.SelectedIndex = $customIndex
-            }
-        }
-        finally { $script:Updating = $false }
-        Update-GuiPreview
-    }
-    $skipScoopBox.Add_CheckedChanged($switchHandler)
     $installScoopBox.Add_CheckedChanged({
         if ($script:Updating) { return }
-        $script:Updating = $true
-        try {
-            $script:Ui.SkipScoopBox.Checked = -not $script:Ui.InstallScoopBox.Checked
-            $customIndex = $script:PresetKeys.IndexOf('Custom')
-            if ($script:Ui.PresetBox.SelectedIndex -ne $customIndex) {
-                $script:Ui.PresetBox.SelectedIndex = $customIndex
-            }
-        }
-        finally { $script:Updating = $false }
         Update-GuiPreview
     })
     $installScoopNowButton.Add_Click({ Invoke-GuiRunClick -InstallScoopOnly })
-    $skipAppsBox.Add_CheckedChanged($switchHandler)
-    $skipConfigBox.Add_CheckedChanged($switchHandler)
-    $symlinkConfigBox.Add_CheckedChanged($switchHandler)
+    $restoreConfigBox.Add_CheckedChanged({
+        if ($script:Updating) { return }
+        if (-not $script:Ui.RestoreConfigBox.Checked) {
+            $script:Updating = $true
+            try { $script:Ui.SymlinkConfigBox.Checked = $false } finally { $script:Updating = $false }
+        }
+        Update-GuiPreview
+    })
+    $symlinkConfigBox.Add_CheckedChanged({
+        if ($script:Updating) { return }
+        Update-GuiPreview
+    })
     $appsBox.Add_TextChanged({ Update-GuiPreview })
 
     $relaunchButton.Add_Click({ Start-GuiRelaunch })
@@ -2482,9 +2747,6 @@ function New-WindotsForm {
     $timer.Add_Tick({ Update-GuiRunTick })
     $script:Timer = $timer
 
-    $presetBox.SelectedIndex = 0
-    $script:Updating = $true
-    try { Set-GuiPresetControls } finally { $script:Updating = $false }
     Update-GuiPreview
 
     return $form
@@ -2535,7 +2797,7 @@ function Invoke-GuiPlanOnly {
 
 function Invoke-GuiSelfTest {
     $required = @(
-        'PresetBox', 'SkipScoopBox', 'SkipAppsBox', 'SkipConfigBox', 'SymlinkConfigBox', 'AppsBox',
+        'InstallScoopBox', 'RestoreConfigBox', 'SymlinkConfigBox', 'InstallAppsList', 'AppsBox',
         'PreviewBox', 'RunButton', 'CancelButton', 'LogButton', 'LogBox',
         'StatusLabel', 'AdminBanner', 'RelaunchButton', 'InfoLabel'
     )

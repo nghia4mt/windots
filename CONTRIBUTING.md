@@ -9,7 +9,7 @@
 ## Cấu trúc cần giữ trong Git
 
 - `windots-gui.ps1` và `start-gui.cmd` ở thư mục gốc: cửa sổ WinForms cho cài đặt, debloat, sao lưu và kiểm tra hệ thống kèm launcher double-click.
-- `scripts/`: toàn bộ script và helper hỗ trợ (`install.ps1`, `backup.ps1`, `doctor.ps1`, `debloat-app.ps1`, `debloat.cmd`, `common.ps1`, `debloat-catalog.ps1`, `gui-logic.ps1`, `gui-runner.ps1`).
+- `scripts/`: toàn bộ script và helper hỗ trợ (`install.ps1`, `backup.ps1`, `doctor.ps1`, `uninstall-app.ps1`, `app-inventory.ps1`, `debloat-app.ps1`, `debloat.cmd`, `common.ps1`, `debloat-catalog.ps1`, `gui-logic.ps1`, `gui-runner.ps1`).
 - `config/`: cấu hình PowerShell, manifest `apps.json` (catalog + profile cài đặt) và dependency được đóng gói có chủ đích.
 - `tests/`: test, helper và runner.
 - `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `.gitignore`, `.gitattributes`.

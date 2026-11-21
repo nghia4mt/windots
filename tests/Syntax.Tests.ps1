@@ -30,6 +30,8 @@ Describe 'PowerShell syntax' {
         Test-Path -LiteralPath (Join-Path $script:RepoRoot 'scripts') -PathType Container | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $script:RepoRoot 'scripts\gui-runner.ps1') -PathType Leaf | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $script:RepoRoot 'scripts\doctor.ps1') -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $script:RepoRoot 'scripts\app-inventory.ps1') -PathType Leaf | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $script:RepoRoot 'scripts\uninstall-app.ps1') -PathType Leaf | Should -BeTrue
         foreach ($legacyDir in @('gui', 'lib')) {
             Test-Path -LiteralPath (Join-Path $script:RepoRoot $legacyDir) | Should -BeFalse
         }

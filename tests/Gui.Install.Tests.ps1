@@ -119,62 +119,60 @@ Describe 'GUI individual installation' {
         $script:Preview.SkipApps | Should -BeFalse
     }
 
-    It 'preserves checklist across presets and omits packages when apps are skipped' {
+    It 'toggles Restore PowerShell config and Symlink config cleanly without altering app checklist' {
         0..($script:Ui.InstallAppsList.Items.Count - 1) | ForEach-Object {
             $script:Ui.InstallAppsList.SetItemChecked($_, $false)
         }
         $script:Ui.InstallAppsList.SetItemChecked(0, $true)
-        $script:Ui.PresetBox.SelectedIndex = 1
-        $script:Preview.Arguments | Should -Be '-SkipScoop -SkipApps'
-        $script:Ui.InstallAppsList.Enabled | Should -BeFalse
-        $script:Ui.PresetBox.SelectedIndex = 2
-        $script:Preview.Arguments | Should -Be '-SkipConfig -SymlinkConfig -Apps main/git'
+
+        $script:Ui.RestoreConfigBox.Checked = $false
+        $script:Preview.Arguments | Should -Be '-SkipConfig -Apps main/git'
+        $script:Ui.SymlinkConfigBox.Enabled | Should -BeFalse
         $script:Ui.InstallAppsList.CheckedItems.Count | Should -Be 1
-        $script:Ui.InstallAppsList.Enabled | Should -BeTrue
+
+        $script:Ui.RestoreConfigBox.Checked = $true
+        $script:Ui.SymlinkConfigBox.Enabled | Should -BeTrue
+        $script:Ui.SymlinkConfigBox.Checked = $true
+        $script:Preview.Arguments | Should -Be '-SymlinkConfig -Apps main/git'
     }
 
-    It 'locks package selection, Scoop option and additional apps during a run' {
+    It 'locks package selection, install options and additional apps during a run' {
         Mock Test-GuiScoopInstalled { $false }
         Update-GuiScoopStatus
         Set-GuiBusyState -Busy $true
-        foreach ($name in @('InstallAppsList', 'SelectInstallAppsButton', 'ClearInstallAppsButton', 'AppsBox', 'InstallScoopBox', 'InstallScoopNowButton', 'ProfileBox', 'ExportProfileButton', 'ImportProfileButton')) {
+        foreach ($name in @('InstallAppsList', 'SelectInstallAppsButton', 'ClearInstallAppsButton', 'AppsBox', 'InstallScoopBox', 'InstallScoopNowButton', 'RestoreConfigBox', 'SymlinkConfigBox', 'ProfileBox')) {
             $script:Ui[$name].Enabled | Should -BeFalse
         }
         Set-GuiBusyState -Busy $false
         $script:Ui.InstallAppsList.Enabled | Should -BeTrue
         $script:Ui.InstallScoopBox.Enabled | Should -BeTrue
+        $script:Ui.RestoreConfigBox.Enabled | Should -BeTrue
         $script:Ui.InstallScoopNowButton.Enabled | Should -BeTrue
     }
 
-    It 'syncs the Install Scoop if not installed checkbox with SkipScoop and presets' {
+    It 'toggles -SkipScoop directly from the Install Scoop if not installed checkbox' {
         $script:Ui.InstallScoopBox.Checked | Should -BeTrue
-        $script:Ui.SkipScoopBox.Checked | Should -BeFalse
+        $script:Preview.Arguments | Should -Not -Match '-SkipScoop'
 
         $script:Ui.InstallScoopBox.Checked = $false
-        $script:Ui.SkipScoopBox.Checked | Should -BeTrue
         $script:Preview.Arguments | Should -Match '-SkipScoop'
 
         $script:Ui.InstallScoopBox.Checked = $true
-        $script:Ui.SkipScoopBox.Checked | Should -BeFalse
         $script:Preview.Arguments | Should -Not -Match '-SkipScoop'
-
-        # ConfigOnly skips Scoop; AppsOnly includes Scoop.
-        $script:Ui.PresetBox.SelectedIndex = 1
-        $script:Ui.InstallScoopBox.Checked | Should -BeFalse
-        $script:Ui.PresetBox.SelectedIndex = 2
-        $script:Ui.InstallScoopBox.Checked | Should -BeTrue
     }
 
-    It 'shows Scoop status and enables one-click Scoop installation only when Scoop is missing' {
+    It 'shows Scoop status and displays one-click Scoop installation only when Scoop is missing' {
         Mock Test-GuiScoopInstalled { $false }
         Update-GuiScoopStatus
         $script:Ui.ScoopStatusLabel.Text | Should -Be 'Scoop: Not installed'
+        $script:Ui.InstallScoopNowButton.Visible | Should -BeTrue
         $script:Ui.InstallScoopNowButton.Enabled | Should -BeTrue
         $script:Ui.InstallScoopNowButton.Text | Should -Be 'Install Scoop'
 
         Mock Test-GuiScoopInstalled { $true }
         Update-GuiScoopStatus
         $script:Ui.ScoopStatusLabel.Text | Should -Be 'Scoop: Installed'
+        $script:Ui.InstallScoopNowButton.Visible | Should -BeFalse
         $script:Ui.InstallScoopNowButton.Enabled | Should -BeFalse
     }
 

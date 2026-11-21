@@ -10,17 +10,19 @@
 BeforeAll {
     . (Join-Path $PSScriptRoot 'Common.ps1')
 
-    $script:InstallPath = Join-Path $script:RepoRoot 'scripts\install.ps1'
-    $script:BackupPath  = Join-Path $script:RepoRoot 'scripts\backup.ps1'
-    $script:DebloatPath = Join-Path $script:RepoRoot 'scripts\debloat-app.ps1'
-    $script:DoctorPath  = Join-Path $script:RepoRoot 'scripts\doctor.ps1'
-    $script:LibPath     = Join-Path $script:RepoRoot 'scripts\common.ps1'
+    $script:InstallPath   = Join-Path $script:RepoRoot 'scripts\install.ps1'
+    $script:BackupPath    = Join-Path $script:RepoRoot 'scripts\backup.ps1'
+    $script:DebloatPath   = Join-Path $script:RepoRoot 'scripts\debloat-app.ps1'
+    $script:DoctorPath    = Join-Path $script:RepoRoot 'scripts\doctor.ps1'
+    $script:UninstallPath = Join-Path $script:RepoRoot 'scripts\uninstall-app.ps1'
+    $script:LibPath       = Join-Path $script:RepoRoot 'scripts\common.ps1'
 
-    $script:InstallAst = Get-ParsedScript $script:InstallPath
-    $script:BackupAst  = Get-ParsedScript $script:BackupPath
-    $script:DebloatAst = Get-ParsedScript $script:DebloatPath
-    $script:DoctorAst  = Get-ParsedScript $script:DoctorPath
-    $script:LibAst     = Get-ParsedScript $script:LibPath
+    $script:InstallAst   = Get-ParsedScript $script:InstallPath
+    $script:BackupAst    = Get-ParsedScript $script:BackupPath
+    $script:DebloatAst   = Get-ParsedScript $script:DebloatPath
+    $script:DoctorAst    = Get-ParsedScript $script:DoctorPath
+    $script:UninstallAst = Get-ParsedScript $script:UninstallPath
+    $script:LibAst       = Get-ParsedScript $script:LibPath
 
     $script:InstallText = Get-ScriptText $script:InstallPath
 
@@ -45,11 +47,13 @@ Describe 'PowerShell 7 requirement' {
         $guard.Extent.Text | Should -Match 'Start-Sleep'
     }
 
-    It 'backup.ps1 and doctor.ps1 declare #Requires -Version 7.0' {
+    It 'backup.ps1, doctor.ps1 and uninstall-app.ps1 declare #Requires -Version 7.0' {
         $script:BackupAst.ScriptRequirements | Should -Not -BeNullOrEmpty
         $script:BackupAst.ScriptRequirements.RequiredPSVersion | Should -Be ([version]'7.0')
         $script:DoctorAst.ScriptRequirements | Should -Not -BeNullOrEmpty
         $script:DoctorAst.ScriptRequirements.RequiredPSVersion | Should -Be ([version]'7.0')
+        $script:UninstallAst.ScriptRequirements | Should -Not -BeNullOrEmpty
+        $script:UninstallAst.ScriptRequirements.RequiredPSVersion | Should -Be ([version]'7.0')
     }
 
     It 'debloat-app.ps1 has a runtime PS7 guard (README says it self-checks)' {
@@ -301,7 +305,7 @@ Describe 'install.ps1 ships no agent harness' {
 
 Describe 'shared helper library' {
     It 'is dot-sourced by every production script' {
-        foreach ($path in @($script:InstallPath, $script:BackupPath, $script:DebloatPath, $script:DoctorPath)) {
+        foreach ($path in @($script:InstallPath, $script:BackupPath, $script:DebloatPath, $script:DoctorPath, $script:UninstallPath)) {
             Get-ScriptText $path | Should -Match 'common\.ps1' -Because "$(Split-Path -Leaf $path) must use the shared helpers"
         }
     }
@@ -322,7 +326,7 @@ Describe 'shared helper library' {
             'Copy-Tree'
         )
 
-        foreach ($path in @($script:InstallPath, $script:BackupPath, $script:DebloatPath, $script:DoctorPath)) {
+        foreach ($path in @($script:InstallPath, $script:BackupPath, $script:DebloatPath, $script:DoctorPath, $script:UninstallPath)) {
             $ast = Get-ParsedScript $path
             foreach ($name in $shared) {
                 Get-FunctionAst $ast $name | Should -BeNullOrEmpty -Because "$name belongs to scripts\common.ps1"

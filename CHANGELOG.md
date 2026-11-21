@@ -7,6 +7,7 @@ Mọi thay đổi đáng chú ý của repo này được ghi ở đây.
 
 ### Added
 
+- `scripts\app-inventory.ps1`, `scripts\uninstall-app.ps1` & tab **Uninstall Apps** trên GUI (`New-GuiUninstallPlan`): quét và tìm ứng dụng đã cài trên máy (Win32 Registry, Scoop, Microsoft Store), lọc theo từ khoá & nguồn, tick chọn nhiều app, xem trước bằng `-DryRun` và gỡ sạch kèm dọn thư mục dữ liệu thừa (`-CleanLeftovers` / `--purge`) với lớp bảo vệ đường dẫn an toàn (`Test-SafeLeftoverPath`) và bảo vệ ứng dụng hệ thống (`Test-ProtectedInstalledApp`).
 - `scripts\doctor.ps1` & tab **Doctor & Maintenance** trên GUI (`New-GuiDoctorPlan`): kiểm tra sức khoẻ môi trường Windows (PowerShell 7, execution policy, PATH/biến môi trường chết, công cụ & IDE) cùng tuỳ chọn bảo trì Scoop (`-UpdateScoop`, `-CleanupScoop`).
 - `config\apps.json` & GUI tab **Install**: thêm các profile cài đặt sẵn (`Default`, `Minimal`, `Full Dev + AI`) cùng nút **Export...** / **Import...** JSON (`Get-GuiAppProfile`, `Export-GuiAppProfile`, `Import-GuiAppProfile`).
 - `scripts\backup.ps1`, `scripts\install.ps1` & tab **Backup & Config**: mở rộng sao lưu/khôi phục cho **VS Code** (`-IncludeVSCode`, kèm xuất `extensions.txt`) và **Git** (`-IncludeGit`), đồng thời bổ sung `-DryRun` và nút **Preview diff** trên GUI.
@@ -34,6 +35,7 @@ Mọi thay đổi đáng chú ý của repo này được ghi ở đây.
 
 ### Changed
 
+- `windots-gui.ps1`: tinh giản tab **Install** thành chế độ Install duy nhất với bố cục 2 cột thoáng hơn — bỏ thanh Preset 5 lựa chọn, các cờ phủ định `Skip Scoop` / `Skip Apps` / `Skip config` và cụm nút `Export...` / `Import...`; gộp tuỳ chọn thành 1 thẻ khẳng định gọn gàng (**Install Scoop if not installed**, **Restore PowerShell & editor config**, **Use symlink**) và đặt bộ chọn nhanh profile ngay cạnh ô tìm kiếm.
 - `install.ps1`: đổi `main/nodejs-lts` thành `main/nodejs` trong `$DefaultApps` (Node.js bản mới nhất, kèm npm); đường dẫn summary của `node`/`npm` cập nhật theo.
 - `README.md`: viết lại gọn hơn, bỏ các mô tả không còn đúng (chi tiết git flow cũ, SHA-512, phạm vi xoá Edge) và ghi rõ phạm vi của `-AllUsers`, `-Mirror`.
 - `config\PowerShell\Microsoft.PowerShell_profile.ps1`: block đầu profile đặt tiêu đề cửa sổ thành `PowerShell <phiên bản> - <thư mục hiện tại>` (qua `$Host.UI.RawUI.WindowTitle`, bọc `try/catch`), nên tab Windows Terminal hiện `PowerShell 7.7.0 - D:\workSpace\windots` thay vì đường dẫn `pwsh.exe` — thấy ngay file `.ps1` vừa double-click chạy bằng PowerShell 7 chứ không phải 5.1.

@@ -12,6 +12,8 @@ windots/
 │  ├─ install.ps1            # máy mới: cài Scoop/Winget + app + khôi phục cấu hình
 │  ├─ backup.ps1             # sao lưu cấu hình PowerShell, Neovim, Terminal, VS Code, Git
 │  ├─ doctor.ps1             # kiểm tra sức khoẻ môi trường & bảo trì Scoop
+│  ├─ uninstall-app.ps1      # quét và gỡ sạch ứng dụng đã cài (Win32, Scoop, Store) + dọn rác
+│  ├─ app-inventory.ps1      # bộ quét danh sách app đã cài và kiểm tra an toàn thư mục leftover
 │  ├─ debloat-app.ps1        # dọn app rác cài sẵn của Windows 11
 │  ├─ debloat.cmd            # double-click: tự tìm pwsh, xin quyền admin rồi chạy debloat
 │  ├─ gui-logic.ps1          # logic thuần (preset, profile, command builder) cho GUI
@@ -111,19 +113,12 @@ pwsh -NoProfile -File .\windots-gui.ps1
 
 GUI là **wrapper mỏng**: nó dựng tham số rồi gọi `scripts\install.ps1`, `scripts\debloat-app.ps1`, `scripts\backup.ps1` và `scripts\doctor.ps1`, nên các lệnh CLI vẫn chạy y như cũ.
 
-| Preset | Tham số truyền cho `scripts\install.ps1` |
-|---|---|
-| `Full` | không tham số — Scoop, app, khôi phục cấu hình |
-| `Config only` | `-SkipScoop -SkipApps` |
-| `Apps only` | `-SkipConfig -SymlinkConfig` |
-| `Nothing` | cả bốn cờ `-SkipScoop -SkipApps -SkipConfig -SymlinkConfig` |
-| `Custom` | tick **độc lập** từng cờ trong bốn cờ `-SkipScoop` / `-SkipApps` / `-SkipConfig` / `-SymlinkConfig`, thêm `-Apps` |
+Trong tab **Install**, giao diện được tối giản thành 2 cột trực quan cho chế độ cài đặt duy nhất (**Install**):
 
-Trong tab **Install**, tick từng app muốn cài giống checklist ở tab Debloat. Ban đầu cả 15 app mặc định (bao gồm **Neovim** và **Antigravity IDE**) được chọn; **OpenCode CLI** và **OpenCode Desktop** là tùy chọn thêm, mặc định bỏ chọn. CLI cài qua gói npm chính thức `@opencode/cli` (tự cài Node.js qua Scoop nếu máy chưa có); Desktop tải và mở bộ cài Windows chính thức để người dùng hoàn tất. **Select all** chọn hết, **Clear selection** bỏ chọn hết. Ô **Additional apps** thêm các gói `bucket/app` ngoài danh sách, cách nhau bằng dấu phẩy; gói trùng chỉ truyền một lần. Không chọn app và để trống ô này sẽ **bỏ qua cài app**, không tự quay về danh sách mặc định.
+- **Cột trái (Packages to install):** ô tìm kiếm nhanh kèm bộ chọn nhanh profile (`Default`, `Minimal`, `Full Dev + AI`), danh sách 17 gói (15 app mặc định gồm **Neovim**, **Antigravity IDE**, tự gắn nhãn `[Installed]` nếu đã có trên máy; **OpenCode CLI** và **OpenCode Desktop** mặc định bỏ chọn), cùng 2 nút **Select all** và **Clear selection**.
+- **Cột phải (Install options & Additional apps):** chỉ gồm 3 tuỳ chọn khẳng định dễ hiểu (**Install Scoop if not installed** kèm trạng thái Scoop và nút cài nhanh khi máy chưa có, **Restore PowerShell & editor config**, và **Use symlink instead of copying files**), ô **Additional apps** nhận thêm gói `bucket/app` hoặc `winget:id` cách nhau bằng dấu phẩy, và thẻ tóm tắt kế hoạch. Nếu bỏ chọn toàn bộ app và để trống ô Additional apps, bước cài app sẽ tự động bỏ qua (`-SkipApps`).
 
-Các cờ **Skip Scoop**, **Skip Apps**, **Skip Config** và **Symlink config** vẫn chỉnh độc lập; đổi preset không làm mất checklist đã chọn. Ngoài ra, mục **Install Scoop if not installed** hiển thị trạng thái Scoop hiện tại (`Scoop: Installed` / `Scoop: Not installed`), đồng bộ hai chiều với **Skip Scoop**, và có nút **Install Scoop** để cài nhanh riêng Scoop (`-SkipApps -SkipConfig`) khi máy chưa cài. Khi bật **Skip Apps**, checklist tạm bị khóa và không truyền app vào lệnh. GUI truyền danh sách đã chọn qua `-Apps`; bảng preset phía trên mô tả các cờ nền, còn CLI và `-PlanOnly` vẫn giữ hành vi cũ.
-
-Trước khi chạy, GUI hiện **đúng lệnh** sẽ thực thi và hỏi xác nhận. Phần tóm tắt phía trên cho biết sẽ cài Scoop, số app tự chọn, và copy hay link cấu hình. Nút **Copy command** sao chép lệnh để dùng trong terminal; **Start install** bắt đầu và **Stop** yêu cầu dừng. Các lựa chọn bị khóa trong lúc chạy.
+Các cờ preset CLI (`-PlanOnly -Preset Full|ConfigOnly|AppsOnly|Nothing|Custom`) vẫn được giữ nguyên để kiểm tra lệnh không cần mở cửa sổ. Trước khi chạy, GUI luôn hiện **đúng lệnh** sẽ thực thi và hỏi xác nhận; nút **Copy command** sao chép lệnh, **Start install** bắt đầu và **Stop** yêu cầu dừng. Các lựa chọn bị khóa trong lúc chạy.
 
 **Lưu ý:** preset `Nothing` chỉ bỏ qua Scoop, app và cấu hình; script vẫn thực hiện các bước thiết lập môi trường Windows. Muốn chỉ xem lệnh mà không thay đổi máy, dùng `-PlanOnly`.
 
@@ -131,12 +126,13 @@ Output chạy vào khung log; file log đầy đủ nằm ở `%TEMP%\windots-gu
 
 Cửa sổ elevated **không** bị chặn: `scripts\install.ps1` chỉ từ chối khi elevated ở bước cài Scoop, và chỉ khi máy chưa có Scoop. Vì vậy `Config only`, `Apps only` và `Nothing` chạy tốt trong cửa sổ admin; chỉ bước cài Scoop mới cần cửa sổ thường. Khi phát hiện elevated, GUI hiện banner cảnh báo và nút "Open normal terminal: help"; nếu kế hoạch có bước cài Scoop thì GUI hỏi lại trước khi chạy.
 
-GUI có bốn tab **Install**, **Debloat Windows**, **Backup & Config** và **Doctor & Maintenance**:
+GUI có năm tab **Install**, **Debloat Windows**, **Backup & Config**, **Doctor & Maintenance** và **Uninstall Apps**:
 
 - **Tab Install:** có ô tìm kiếm lọc nhanh theo tên/bucket/nhóm, tự gắn nhãn `[Installed]` cho các gói đã cài, bộ chọn **App profile** (`Default`, `Minimal`, `Full Dev + AI`) kèm nút **Export...** / **Import...** file JSON, tuỳ chọn **Install Scoop if not installed** kèm nút cài nhanh **Install Scoop**, và hỗ trợ thêm gói `winget:<id>` trong **Additional apps**.
 - **Tab Debloat Windows:** có ô tìm kiếm trong 42 app, nút **Scan PC** quét các app thực tế đang cài trên máy để gắn nhãn `[Installed]` và bộ lọc **Installed** chỉ hiện app đang có.
 - **Tab Backup & Config:** chạy `scripts\backup.ps1` trực tiếp trên GUI với tuỳ chọn sao lưu thêm **Neovim**, **Windows Terminal**, **VS Code** (`settings.json`, `keybindings.json`, `extensions.txt`), **Git** (`.gitconfig`), nút **Preview diff** (`-DryRun`), chọn thư mục đích (`Browse...`) và bật `-Mirror`.
 - **Tab Doctor & Maintenance:** chạy `scripts\doctor.ps1` để kiểm tra sức khoẻ môi trường (PowerShell 7, execution policy, PATH/biến môi trường chết, trạng thái công cụ & IDE) và tuỳ chọn cập nhật (`-UpdateScoop`) / dọn dẹp cache Scoop (`-CleanupScoop`).
+- **Tab Uninstall Apps:** bấm **Scan PC** để quét tất cả ứng dụng đang cài (Win32 Registry, Scoop, Microsoft Store — tự động bảo vệ app hệ thống), tìm kiếm/lọc theo nguồn, tick chọn nhiều app, xem trước bằng **Preview uninstall** (`-DryRun`) rồi gỡ sạch kèm dọn thư mục dữ liệu thừa (`-CleanLeftovers` / `--purge`) bằng **Uninstall selected...**.
 
 Để dọn ứng dụng Windows:
 

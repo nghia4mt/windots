@@ -399,3 +399,39 @@ function New-GuiDebloatPlan {
         SkipScoop   = $true
     }
 }
+
+function New-GuiUninstallPlan {
+    param(
+        [Parameter(Mandatory)][string] $ScriptPath,
+        [AllowEmptyCollection()][string[]] $Apps,
+        [switch] $CleanLeftovers,
+        [switch] $CreateRestorePoint,
+        [bool] $DryRun = $true
+    )
+
+    $appIds = @($Apps | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
+    $arguments = [System.Collections.Generic.List[string]]::new()
+    if ($DryRun) { $arguments.Add('-DryRun') }
+    if ($appIds.Count -gt 0) {
+        $arguments.Add('-Apps')
+        $arguments.Add((Format-GuiArgument -Value ($appIds -join ',')))
+    }
+    if ($CleanLeftovers) { $arguments.Add('-CleanLeftovers') }
+    if ($CreateRestorePoint) { $arguments.Add('-CreateRestorePoint') }
+
+    $argumentText = $arguments -join ' '
+    $commandLine = 'pwsh -NoProfile -ExecutionPolicy Bypass -File ' + (Format-GuiArgument -Value $ScriptPath)
+    if ($argumentText) { $commandLine += ' ' + $argumentText }
+
+    return @{
+        Kind               = 'Uninstall'
+        ScriptPath         = $ScriptPath
+        Apps               = $appIds
+        CleanLeftovers     = [bool]$CleanLeftovers
+        CreateRestorePoint = [bool]$CreateRestorePoint
+        DryRun             = [bool]$DryRun
+        Arguments          = $argumentText
+        CommandLine        = $commandLine
+        SkipScoop          = $true
+    }
+}

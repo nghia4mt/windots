@@ -44,7 +44,7 @@ Describe 'GUI plan guidance' {
     }
 
     It 'updates app guidance and summary when selecting individual apps' {
-        $script:Ui.PresetBox.SelectedIndex = 2
+        $script:Ui.RestoreConfigBox.Checked = $false
         0..($script:Ui.InstallAppsList.Items.Count - 1) | ForEach-Object {
             $script:Ui.InstallAppsList.SetItemChecked($_, $false)
         }
@@ -56,9 +56,10 @@ Describe 'GUI plan guidance' {
     }
 
     It 'makes clear that skipping all optional steps still performs environment setup' {
-        $script:Ui.PresetBox.SelectedIndex = 3
+        $script:Ui.InstallScoopBox.Checked = $false
+        $script:Ui.RestoreConfigBox.Checked = $false
+        $script:Ui.ClearInstallAppsButton.PerformClick()
         $script:Ui.PlanSummaryLabel.Text | Should -Match 'Scoop, apps and config are skipped'
         $script:Ui.PlanSummaryLabel.Text | Should -Match 'Windows environment setup'
-        $script:Ui.AppsBox.Enabled | Should -BeFalse
     }
 }

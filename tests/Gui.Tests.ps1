@@ -85,7 +85,7 @@ BeforeAll {
 }
 
 Describe 'gui-logic.ps1 contract' {
-    It 'defines exactly the fourteen GUI logic functions' {
+    It 'defines exactly the fifteen GUI logic functions' {
         $names = @($script:GuiAst.FindAll({
             param($node)
             $node -is [System.Management.Automation.Language.FunctionDefinitionAst]
@@ -106,6 +106,7 @@ Describe 'gui-logic.ps1 contract' {
             'New-GuiBackupPlan'
             'New-GuiDoctorPlan'
             'New-GuiDebloatPlan'
+            'New-GuiUninstallPlan'
         )
     }
 
