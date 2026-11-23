@@ -986,6 +986,252 @@ function New-GuiUninstallPanel {
     return $panel
 }
 
+function Update-GuiTweakStatus {
+    if (-not $script:Ui.ContainsKey('TweakStatusLabel')) { return }
+    $readReg = {
+        param([string] $Path, [string] $Name)
+        try {
+            $item = Get-Item -LiteralPath $Path -ErrorAction Stop
+            return $item.GetValue($Name, $null)
+        }
+        catch { return $null }
+    }
+    $minAnim  = & $readReg 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate'
+    $taskbar  = & $readReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations'
+    $transp   = & $readReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency'
+    $recent   = & $readReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer' 'ShowRecent'
+    $track    = & $readReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_TrackDocs'
+    $adInfo   = & $readReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled'
+    $tailored = & $readReg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled'
+
+    $animDisabled = ($minAnim -eq '0') -and ($taskbar -eq 0)
+    $animState    = if ($animDisabled) { 'Off' } else { 'On' }
+    $transpState  = if ($transp -eq 0) { 'Off' } else { 'On' }
+    $recentState  = if ($recent -eq 0 -and $track -eq 0) { 'Off' } else { 'On' }
+    $adsState     = if ($adInfo -eq 0 -and $tailored -eq 0) { 'Off' } else { 'On' }
+
+    $script:Ui.TweakStatusLabel.Text = "Anim: $animState  |  Transp: $transpState  |  Recent: $recentState  |  Ads/Track: $adsState"
+    $script:Ui.TweakStatusLabel.ForeColor = if ($animDisabled) {
+        [System.Drawing.Color]::FromArgb(21, 128, 61)
+    } else {
+        [System.Drawing.Color]::FromArgb(51, 65, 85)
+    }
+}
+
+function New-GuiTweakPanel {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+
+    $panel = [System.Windows.Forms.Panel]::new()
+    $panel.Name = 'TweaksGroup'
+    $panel.Dock = 'Fill'
+    $panel.BackColor = [System.Drawing.Color]::White
+    $panel.Padding = [System.Windows.Forms.Padding]::new(14, 12, 14, 10)
+
+    $grid = [System.Windows.Forms.TableLayoutPanel]::new()
+    $grid.Dock = 'Fill'
+    $grid.ColumnCount = 2
+    $grid.RowCount = 1
+    [void]$grid.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 52))
+    [void]$grid.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 48))
+    [void]$grid.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $panel.Controls.Add($grid)
+
+    # Left column: current status + what gets disabled
+    $left = [System.Windows.Forms.TableLayoutPanel]::new()
+    $left.Dock = 'Fill'
+    $left.ColumnCount = 1
+    $left.RowCount = 3
+    $left.Margin = [System.Windows.Forms.Padding]::new(0, 0, 14, 0)
+    [void]$left.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$left.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$left.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 44))
+    [void]$left.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $grid.Controls.Add($left, 0, 0)
+
+    $leftTitle = [System.Windows.Forms.Label]::new()
+    $leftTitle.Name = 'TweakOverviewTitle'
+    $leftTitle.UseMnemonic = $false
+    $leftTitle.Text = 'Windows performance & privacy status'
+    $leftTitle.Font = [System.Drawing.Font]::new('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+    $leftTitle.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $leftTitle.AutoSize = $true
+    $leftTitle.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 6)
+    $left.Controls.Add($leftTitle, 0, 0)
+
+    $statusCard = [System.Windows.Forms.TableLayoutPanel]::new()
+    $statusCard.Name = 'TweakStatusCard'
+    $statusCard.Dock = 'Fill'
+    $statusCard.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
+    $statusCard.BorderStyle = 'FixedSingle'
+    $statusCard.Padding = [System.Windows.Forms.Padding]::new(10, 4, 8, 4)
+    $statusCard.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 8)
+    $statusCard.ColumnCount = 2
+    $statusCard.RowCount = 1
+    [void]$statusCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$statusCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$statusCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $left.Controls.Add($statusCard, 0, 1)
+
+    $statusLbl = [System.Windows.Forms.Label]::new()
+    $statusLbl.Name = 'TweakStatusLabel'
+    $statusLbl.UseMnemonic = $false
+    $statusLbl.Dock = 'Fill'
+    $statusLbl.TextAlign = 'MiddleLeft'
+    $statusLbl.Font = [System.Drawing.Font]::new('Segoe UI', 8.5, [System.Drawing.FontStyle]::Bold)
+    $script:Ui.TweakStatusLabel = $statusLbl
+    $statusCard.Controls.Add($statusLbl, 0, 0)
+
+    $refreshBtn = [System.Windows.Forms.Button]::new()
+    $refreshBtn.Name = 'TweakRefreshButton'
+    $refreshBtn.Text = 'Refresh'
+    $refreshBtn.Size = [System.Drawing.Size]::new(74, 24)
+    $refreshBtn.Anchor = [System.Windows.Forms.AnchorStyles]'Right'
+    $refreshBtn.Margin = [System.Windows.Forms.Padding]::new(6, 0, 0, 0)
+    Set-GuiButtonStyle -Button $refreshBtn -Variant 'Secondary'
+    $refreshBtn.Font = [System.Drawing.Font]::new('Segoe UI', 8.25)
+    $refreshBtn.Add_Click({ Update-GuiTweakStatus })
+    $script:Ui.TweakRefreshButton = $refreshBtn
+    $statusCard.Controls.Add($refreshBtn, 1, 0)
+
+    $detailsCard = [System.Windows.Forms.Panel]::new()
+    $detailsCard.Name = 'TweakDetailsCard'
+    $detailsCard.Dock = 'Fill'
+    $detailsCard.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
+    $detailsCard.BorderStyle = 'FixedSingle'
+    $detailsCard.Padding = [System.Windows.Forms.Padding]::new(12, 10, 12, 10)
+    $left.Controls.Add($detailsCard, 0, 2)
+
+    $detailsLbl = [System.Windows.Forms.Label]::new()
+    $detailsLbl.Name = 'TweakDetailsLabel'
+    $detailsLbl.UseMnemonic = $false
+    $detailsLbl.Dock = 'Fill'
+    $detailsLbl.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
+    $detailsLbl.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
+    $detailsLbl.Text = "Optimizes Windows 11 speed and blocks built-in trackers & ads:`r`n`r`n  - Animations: window minimize/maximize, taskbar, Aero Peek, MenuShowDelay = 0`r`n  - Recent files: Explorer Home/Quick Access, Jump Lists & clears old shortcuts`r`n  - Ads & suggestions: Advertising ID, Start/Lock Screen/Settings/Explorer ads`r`n  - Trackers & telemetry: tailored diagnostics, feedback prompts, typing collection`r`n  - Machine policies & DiagTrack service: applied automatically when run as Admin"
+    $detailsCard.Controls.Add($detailsLbl)
+
+    # Right column: action mode + extra options + info card
+    $right = [System.Windows.Forms.TableLayoutPanel]::new()
+    $right.Dock = 'Fill'
+    $right.ColumnCount = 1
+    $right.RowCount = 3
+    $right.Margin = [System.Windows.Forms.Padding]::new(4, 0, 0, 0)
+    [void]$right.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$right.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$right.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 174))
+    [void]$right.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $grid.Controls.Add($right, 1, 0)
+
+    $optTitle = [System.Windows.Forms.Label]::new()
+    $optTitle.Name = 'TweakOptionsTitle'
+    $optTitle.UseMnemonic = $false
+    $optTitle.Text = 'Action & options'
+    $optTitle.Font = [System.Drawing.Font]::new('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+    $optTitle.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $optTitle.AutoSize = $true
+    $optTitle.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 6)
+    $right.Controls.Add($optTitle, 0, 0)
+
+    $optCard = [System.Windows.Forms.TableLayoutPanel]::new()
+    $optCard.Name = 'TweakOptionsCard'
+    $optCard.Dock = 'Fill'
+    $optCard.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
+    $optCard.BorderStyle = 'FixedSingle'
+    $optCard.Padding = [System.Windows.Forms.Padding]::new(12, 6, 12, 6)
+    $optCard.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 8)
+    $optCard.ColumnCount = 1
+    $optCard.RowCount = 6
+    [void]$optCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    for ($r = 0; $r -lt 6; $r++) {
+        [void]$optCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 25))
+    }
+    $right.Controls.Add($optCard, 0, 1)
+
+    $disableRadio = [System.Windows.Forms.RadioButton]::new()
+    $disableRadio.Name = 'TweakDisableRadio'
+    $disableRadio.Text = 'Disable Windows animations & selected privacy tweaks'
+    $disableRadio.UseMnemonic = $false
+    $disableRadio.Checked = $true
+    $disableRadio.AutoSize = $true
+    $disableRadio.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $disableRadio.Font = [System.Drawing.Font]::new('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+    $disableRadio.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $disableRadio.Add_CheckedChanged({ Update-GuiPreview })
+    $optCard.Controls.Add($disableRadio, 0, 0)
+    $script:Ui.TweakDisableRadio = $disableRadio
+
+    $restoreRadio = [System.Windows.Forms.RadioButton]::new()
+    $restoreRadio.Name = 'TweakRestoreRadio'
+    $restoreRadio.Text = 'Restore Windows defaults for selected options'
+    $restoreRadio.Checked = $false
+    $restoreRadio.AutoSize = $true
+    $restoreRadio.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $restoreRadio.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $restoreRadio.Add_CheckedChanged({ Update-GuiPreview })
+    $optCard.Controls.Add($restoreRadio, 0, 1)
+    $script:Ui.TweakRestoreRadio = $restoreRadio
+
+    $recentBox = [System.Windows.Forms.CheckBox]::new()
+    $recentBox.Name = 'TweakRecentFilesBox'
+    $recentBox.UseMnemonic = $false
+    $recentBox.Text = 'Recent files, Quick Access & Jump Lists (clears history)'
+    $recentBox.Checked = $true
+    $recentBox.AutoSize = $true
+    $recentBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $recentBox.Add_CheckedChanged({ Update-GuiPreview })
+    $optCard.Controls.Add($recentBox, 0, 2)
+    $script:Ui.TweakRecentFilesBox = $recentBox
+
+    $telemetryBox = [System.Windows.Forms.CheckBox]::new()
+    $telemetryBox.Name = 'TweakTelemetryAdsBox'
+    $telemetryBox.UseMnemonic = $false
+    $telemetryBox.Text = 'Windows trackers, telemetry & ads (HKCU + Admin policies)'
+    $telemetryBox.Checked = $true
+    $telemetryBox.AutoSize = $true
+    $telemetryBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $telemetryBox.Add_CheckedChanged({ Update-GuiPreview })
+    $optCard.Controls.Add($telemetryBox, 0, 3)
+    $script:Ui.TweakTelemetryAdsBox = $telemetryBox
+
+    $transpBox = [System.Windows.Forms.CheckBox]::new()
+    $transpBox.Name = 'TweakTransparencyBox'
+    $transpBox.Text = 'Transparency effects (Acrylic / Mica)'
+    $transpBox.AutoSize = $true
+    $transpBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $transpBox.Add_CheckedChanged({ Update-GuiPreview })
+    $optCard.Controls.Add($transpBox, 0, 4)
+    $script:Ui.TweakTransparencyBox = $transpBox
+
+    $restartBox = [System.Windows.Forms.CheckBox]::new()
+    $restartBox.Name = 'TweakRestartExplorerBox'
+    $restartBox.Text = 'Restart Windows Explorer after applying'
+    $restartBox.AutoSize = $true
+    $restartBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $restartBox.Add_CheckedChanged({ Update-GuiPreview })
+    $optCard.Controls.Add($restartBox, 0, 5)
+    $script:Ui.TweakRestartExplorerBox = $restartBox
+
+    $infoCard = [System.Windows.Forms.Panel]::new()
+    $infoCard.Name = 'TweakInfoCard'
+    $infoCard.Dock = 'Fill'
+    $infoCard.BackColor = [System.Drawing.Color]::FromArgb(239, 246, 255)
+    $infoCard.BorderStyle = 'FixedSingle'
+    $infoCard.Padding = [System.Windows.Forms.Padding]::new(12, 8, 12, 8)
+    $right.Controls.Add($infoCard, 0, 2)
+
+    $infoLbl = [System.Windows.Forms.Label]::new()
+    $infoLbl.Name = 'TweakInfoHint'
+    $infoLbl.Dock = 'Fill'
+    $infoLbl.Font = [System.Drawing.Font]::new('Segoe UI', 8.5)
+    $infoLbl.ForeColor = [System.Drawing.Color]::FromArgb(30, 58, 138)
+    $infoLbl.Text = "Per-user settings (HKCU) apply without administrator rights. Run as Administrator to also apply machine-wide telemetry policies and disable DiagTrack. All tweaks are reversible."
+    $infoCard.Controls.Add($infoLbl)
+
+    Update-GuiTweakStatus
+    return $panel
+}
+
 function New-GuiDebloatPanel {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
@@ -1421,7 +1667,7 @@ function Set-GuiBusyState {
     $script:Running = $Busy
     if ($script:Ui.ContainsKey('TaskTabs')) {
         $script:Ui.TaskTabs.Enabled = -not $Busy
-        foreach ($name in @('DebloatAppsList', 'DebloatSelectAllButton', 'DebloatClearAppsButton', 'DebloatSearchBox', 'DebloatScanButton', 'BackupNeovimBox', 'BackupTerminalBox', 'BackupVSCodeBox', 'BackupGitBox', 'BackupDestinationBox', 'BackupBrowseButton', 'BackupMirrorBox', 'PreviewBackupButton', 'DoctorUpdateScoopBox', 'DoctorCleanupScoopBox', 'UninstallAppsList', 'UninstallSearchBox', 'UninstallSourceBox', 'UninstallScanButton', 'UninstallSelectVisibleButton', 'UninstallClearButton', 'UninstallCleanLeftoversBox', 'UninstallRestorePointBox', 'ApplyUninstallButton')) {
+        foreach ($name in @('DebloatAppsList', 'DebloatSelectAllButton', 'DebloatClearAppsButton', 'DebloatSearchBox', 'DebloatScanButton', 'BackupNeovimBox', 'BackupTerminalBox', 'BackupVSCodeBox', 'BackupGitBox', 'BackupDestinationBox', 'BackupBrowseButton', 'BackupMirrorBox', 'PreviewBackupButton', 'DoctorUpdateScoopBox', 'DoctorCleanupScoopBox', 'UninstallAppsList', 'UninstallSearchBox', 'UninstallSourceBox', 'UninstallScanButton', 'UninstallSelectVisibleButton', 'UninstallClearButton', 'UninstallCleanLeftoversBox', 'UninstallRestorePointBox', 'ApplyUninstallButton', 'TweakDisableRadio', 'TweakRestoreRadio', 'TweakRecentFilesBox', 'TweakTelemetryAdsBox', 'TweakTransparencyBox', 'TweakRestartExplorerBox', 'TweakRefreshButton', 'PreviewTweakButton')) {
             if ($script:Ui.ContainsKey($name)) { $script:Ui[$name].Enabled = -not $Busy }
         }
         $script:Ui.ApplyDebloatButton.Enabled = -not $Busy
@@ -1463,6 +1709,7 @@ function Update-GuiPreview {
     $isBackup = ($tabIndex -eq 2)
     $isDoctor = ($tabIndex -eq 3)
     $isUninstall = ($tabIndex -eq 4)
+    $isTweaks = ($tabIndex -eq 5)
     if ($script:Ui.ContainsKey('ApplyDebloatButton')) {
         $script:Ui.ApplyDebloatButton.Visible = $isDebloat
         if ($script:Ui.ContainsKey('PreviewBackupButton')) {
@@ -1471,12 +1718,39 @@ function Update-GuiPreview {
         if ($script:Ui.ContainsKey('ApplyUninstallButton')) {
             $script:Ui.ApplyUninstallButton.Visible = $isUninstall
         }
-        $script:Ui.RunButton.Text = if ($isDebloat) { '&Preview cleanup' } elseif ($isBackup) { '&Start backup' } elseif ($isDoctor) { '&Run doctor' } elseif ($isUninstall) { '&Preview uninstall' } else { '&Start install' }
+        if ($script:Ui.ContainsKey('PreviewTweakButton')) {
+            $script:Ui.PreviewTweakButton.Visible = $isTweaks
+        }
+        $tweakButtonText = if ($script:Ui.ContainsKey('TweakRestoreRadio') -and $script:Ui.TweakRestoreRadio.Checked) { '&Restore animations' } else { '&Disable animations' }
+        $script:Ui.RunButton.Text = if ($isDebloat) { '&Preview cleanup' } elseif ($isBackup) { '&Start backup' } elseif ($isDoctor) { '&Run doctor' } elseif ($isUninstall) { '&Preview uninstall' } elseif ($isTweaks) { $tweakButtonText } else { '&Start install' }
         $script:Ui.AdminBanner.Visible = $script:IsAdmin -and ($tabIndex -eq 0)
         $script:Ui.RelaunchButton.Visible = $script:IsAdmin -and ($tabIndex -eq 0)
         if ($script:Ui.ContainsKey('AdminStrip')) {
             $script:Ui.AdminStrip.Visible = $script:Ui.AdminBanner.Visible
         }
+    }
+    if ($isTweaks) {
+        $target = Join-Path (Split-Path $script:InstallScript -Parent) 'tweaks.ps1'
+        $action = if ($script:Ui.ContainsKey('TweakRestoreRadio') -and $script:Ui.TweakRestoreRadio.Checked) { 'RestoreAnimations' } else { 'DisableAnimations' }
+        $transparency = $script:Ui.ContainsKey('TweakTransparencyBox') -and $script:Ui.TweakTransparencyBox.Checked
+        $recentFiles = $script:Ui.ContainsKey('TweakRecentFilesBox') -and $script:Ui.TweakRecentFilesBox.Checked
+        $telemetryAds = $script:Ui.ContainsKey('TweakTelemetryAdsBox') -and $script:Ui.TweakTelemetryAdsBox.Checked
+        $restartExplorer = $script:Ui.ContainsKey('TweakRestartExplorerBox') -and $script:Ui.TweakRestartExplorerBox.Checked
+        $plan = New-GuiTweakPlan -ScriptPath $target `
+            -Action $action `
+            -DisableTransparency:$transparency `
+            -DisableRecentFiles:$recentFiles `
+            -DisableTelemetryAds:$telemetryAds `
+            -RestartExplorer:$restartExplorer
+        $exists = Test-Path -LiteralPath $target
+        $script:Ui.PreviewBox.Text = if ($exists) { $plan.CommandLine } else { "(missing) $target" }
+        $script:Ui.PreviewBox.ForeColor = if ($exists) { [System.Drawing.Color]::Black } else { [System.Drawing.Color]::Red }
+        $script:Ui.RunButton.Enabled = $exists -and (-not $script:Running)
+        if ($script:Ui.ContainsKey('PreviewTweakButton')) {
+            $script:Ui.PreviewTweakButton.Enabled = $exists -and (-not $script:Running)
+        }
+        $script:Preview = if ($exists) { $plan } else { $null }
+        return
     }
     if ($isUninstall) {
         $selectedIds = @(if ($script:Ui.ContainsKey('UninstallSelectedApps')) { $script:Ui.UninstallSelectedApps.ToArray() })
@@ -1693,7 +1967,8 @@ function Invoke-GuiRunClick {
         [switch] $ApplyDebloat,
         [switch] $InstallScoopOnly,
         [switch] $PreviewBackup,
-        [switch] $ApplyUninstall
+        [switch] $ApplyUninstall,
+        [switch] $PreviewTweak
     )
     if ($script:Running) { return }
     Update-GuiPreview
@@ -1717,6 +1992,7 @@ function Invoke-GuiRunClick {
         $isBackup = $false
         $isDoctor = $false
         $isUninstall = $false
+        $isTweaks = $false
         $targetScript = $script:InstallScript
         $title = 'Install Scoop'
         $promptText = "Scoop is not installed yet. Install Scoop now?`r`n`r`n$($plan.CommandLine)"
@@ -1729,10 +2005,30 @@ function Invoke-GuiRunClick {
         $isBackup = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'Backup'
         $isDoctor = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'Doctor'
         $isUninstall = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'Uninstall'
+        $isTweaks = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'Tweaks'
         $targetScript = $script:InstallScript
         $title = 'Confirm install'
         $promptText = "Run this command?`r`n`r`n$($plan.CommandLine)"
-        if ($isBackup) {
+        if ($isTweaks) {
+            $targetScript = $plan.ScriptPath
+            if ($PreviewTweak) {
+                $plan = New-GuiTweakPlan -ScriptPath $targetScript `
+                    -Action $plan.Action `
+                    -DisableTransparency:$plan.DisableTransparency `
+                    -DisableRecentFiles:$plan.DisableRecentFiles `
+                    -DisableTelemetryAds:$plan.DisableTelemetryAds `
+                    -RestartExplorer:$plan.RestartExplorer `
+                    -DryRun
+                $title = 'Preview performance & privacy tweaks'
+                $promptText = "Preview Windows animation, Recent files & privacy changes without modifying any settings?`r`n`r`n$($plan.CommandLine)"
+            }
+            else {
+                $actionDesc = if ($plan.Action -eq 'RestoreAnimations') { 'Restore default Windows animations & selected privacy settings?' } else { 'Disable Windows UI animations & selected trackers/ads?' }
+                $title = 'Apply Windows tweaks'
+                $promptText = "$actionDesc`r`n`r`nChanges are reversible at any time.`r`n`r`n$($plan.CommandLine)"
+            }
+        }
+        elseif ($isBackup) {
             $targetScript = $plan.ScriptPath
             if ($PreviewBackup) {
                 $includeVSCode = $script:Ui.ContainsKey('BackupVSCodeBox') -and $script:Ui.BackupVSCodeBox.Checked
@@ -1811,7 +2107,7 @@ function Invoke-GuiRunClick {
     $answer = Show-GuiPrompt -Text $promptText -Title $title -Buttons 'YesNo' -Icon 'Question'
     if ($answer -ne 'Yes') { return }
 
-    if ((-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and (-not $isUninstall) -and $script:IsAdmin -and (-not $plan.SkipScoop)) {
+    if ((-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and (-not $isUninstall) -and (-not $isTweaks) -and $script:IsAdmin -and (-not $plan.SkipScoop)) {
         $elevated = Show-GuiPrompt -Text "This plan still installs Scoop, and install.ps1 refuses to do that from an elevated window.`r`n`r`nShow how to open a normal terminal?`r`n`r`nChoose No to stay here and tick 'Skip Scoop' (the config and app steps run fine elevated)." -Title 'Scoop needs a normal window' -Buttons 'YesNo' -Icon 'Warning'
         if ($elevated -eq 'Yes') {
             Start-GuiRelaunch
@@ -1826,7 +2122,7 @@ function Invoke-GuiRunClick {
     $script:Ui.PreviewBox.Text = $plan.CommandLine
     $script:Ui.LogBox.Clear()
     Add-GuiLogLine -Line "# $($plan.CommandLine)"
-    if ($script:IsAdmin -and (-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and (-not $isUninstall)) {
+    if ($script:IsAdmin -and (-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and (-not $isUninstall) -and (-not $isTweaks)) {
         Add-GuiLogLine -Line '[warn] elevated window: fine for the config/app steps, install.ps1 only refuses Scoop.'
     }
 
@@ -1853,8 +2149,8 @@ function Invoke-GuiRunClick {
     # A close that was queued for the previous run must never shut this one down.
     $script:ClosePending = $false
     $script:Run = @{
-        Kind        = if ($isDebloat) { 'Debloat' } elseif ($isBackup) { 'Backup' } elseif ($isDoctor) { 'Doctor' } elseif ($isUninstall) { 'Uninstall' } else { 'Install' }
-        DryRun      = if ($isDebloat -or $isBackup -or $isUninstall) { [bool]$plan.DryRun } else { $false }
+        Kind        = if ($isDebloat) { 'Debloat' } elseif ($isBackup) { 'Backup' } elseif ($isDoctor) { 'Doctor' } elseif ($isUninstall) { 'Uninstall' } elseif ($isTweaks) { 'Tweaks' } else { 'Install' }
+        DryRun      = if ($isDebloat -or $isBackup -or $isUninstall -or $isTweaks) { [bool]$plan.DryRun } else { $false }
         Child       = $child
         StartTime   = Get-Date
         Exited      = $false
@@ -2525,6 +2821,16 @@ function New-WindotsForm {
     $applyUninstallButton.Add_Click({ Invoke-GuiRunClick -ApplyUninstall })
     $primaryActions.Controls.Add($applyUninstallButton)
 
+    $previewTweakButton = [System.Windows.Forms.Button]::new()
+    $previewTweakButton.Name = 'PreviewTweakButton'
+    $previewTweakButton.Text = '&Preview changes'
+    $previewTweakButton.Size = [System.Drawing.Size]::new(138, 30)
+    $previewTweakButton.Margin = [System.Windows.Forms.Padding]::new(0, 0, 8, 0)
+    $previewTweakButton.Visible = $false
+    Set-GuiButtonStyle -Button $previewTweakButton -Variant 'Secondary'
+    $previewTweakButton.Add_Click({ Invoke-GuiRunClick -PreviewTweak })
+    $primaryActions.Controls.Add($previewTweakButton)
+
     $cancelButton = [System.Windows.Forms.Button]::new()
     $cancelButton.Name = 'CancelButton'
     $cancelButton.Text = 'S&top'
@@ -2651,6 +2957,7 @@ function New-WindotsForm {
         ApplyDebloatButton      = $applyDebloatButton
         PreviewBackupButton     = $previewBackupButton
         ApplyUninstallButton    = $applyUninstallButton
+        PreviewTweakButton      = $previewTweakButton
         CancelButton            = $cancelButton
         LogButton               = $logButton
         LogBox                  = $logBox
@@ -2660,7 +2967,7 @@ function New-WindotsForm {
     $taskTabs = [System.Windows.Forms.TabControl]::new()
     $taskTabs.Name = 'TaskTabs'
     $taskTabs.Dock = 'Fill'
-    $taskTabs.Padding = [System.Drawing.Point]::new(16, 6)
+    $taskTabs.Padding = [System.Drawing.Point]::new(12, 6)
     $installTab = [System.Windows.Forms.TabPage]::new('Install')
     $installTab.BackColor = [System.Drawing.Color]::White
     $debloatTab = [System.Windows.Forms.TabPage]::new('Debloat Windows')
@@ -2671,6 +2978,8 @@ function New-WindotsForm {
     $doctorTab.BackColor = [System.Drawing.Color]::White
     $uninstallTab = [System.Windows.Forms.TabPage]::new('Uninstall Apps')
     $uninstallTab.BackColor = [System.Drawing.Color]::White
+    $tweaksTab = [System.Windows.Forms.TabPage]::new('Performance && Privacy')
+    $tweaksTab.BackColor = [System.Drawing.Color]::White
     $installTab.Controls.Add($installGroup)
     $debloatPanel = New-GuiDebloatPanel
     $debloatTab.Controls.Add($debloatPanel)
@@ -2680,11 +2989,14 @@ function New-WindotsForm {
     $doctorTab.Controls.Add($doctorPanel)
     $uninstallPanel = New-GuiUninstallPanel
     $uninstallTab.Controls.Add($uninstallPanel)
+    $tweaksPanel = New-GuiTweakPanel
+    $tweaksTab.Controls.Add($tweaksPanel)
     $taskTabs.TabPages.Add($installTab)
     $taskTabs.TabPages.Add($debloatTab)
     $taskTabs.TabPages.Add($backupTab)
     $taskTabs.TabPages.Add($doctorTab)
     $taskTabs.TabPages.Add($uninstallTab)
+    $taskTabs.TabPages.Add($tweaksTab)
     $tabsHost.Controls.Add($taskTabs)
     $script:Ui.TaskTabs = $taskTabs
     $taskTabs.Add_SelectedIndexChanged({ Update-GuiPreview })
