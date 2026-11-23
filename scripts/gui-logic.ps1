@@ -435,3 +435,43 @@ function New-GuiUninstallPlan {
         SkipScoop          = $true
     }
 }
+
+function New-GuiTweakPlan {
+    param(
+        [Parameter(Mandatory)][string] $ScriptPath,
+        [ValidateSet('DisableAnimations', 'RestoreAnimations', 'Status')]
+        [string] $Action = 'DisableAnimations',
+        [switch] $DisableTransparency,
+        [switch] $DisableRecentFiles,
+        [switch] $DisableTelemetryAds,
+        [switch] $RestartExplorer,
+        [switch] $DryRun
+    )
+
+    $arguments = [System.Collections.Generic.List[string]]::new()
+    $arguments.Add('-Action')
+    $arguments.Add($Action)
+    if ($DisableTransparency) { $arguments.Add('-DisableTransparency') }
+    if ($DisableRecentFiles) { $arguments.Add('-DisableRecentFiles') }
+    if ($DisableTelemetryAds) { $arguments.Add('-DisableTelemetryAds') }
+    if ($RestartExplorer) { $arguments.Add('-RestartExplorer') }
+    if ($DryRun) { $arguments.Add('-DryRun') }
+
+    $argumentText = $arguments -join ' '
+    $commandLine = 'pwsh -NoProfile -ExecutionPolicy Bypass -File ' + (Format-GuiArgument -Value $ScriptPath)
+    if ($argumentText) { $commandLine += ' ' + $argumentText }
+
+    return @{
+        Kind                = 'Tweaks'
+        ScriptPath          = $ScriptPath
+        Action              = $Action
+        DisableTransparency = [bool]$DisableTransparency
+        DisableRecentFiles  = [bool]$DisableRecentFiles
+        DisableTelemetryAds = [bool]$DisableTelemetryAds
+        RestartExplorer     = [bool]$RestartExplorer
+        DryRun              = [bool]$DryRun
+        Arguments           = $argumentText
+        CommandLine         = $commandLine
+        SkipScoop           = $true
+    }
+}
