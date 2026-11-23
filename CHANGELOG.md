@@ -5,6 +5,8 @@ Mọi thay đổi đáng chú ý của repo này được ghi ở đây.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-23
+
 ### Added
 
 - `scripts\tweaks.ps1` & tab **Performance & Privacy** trên GUI (`New-GuiTweakPlan`): tắt hoặc khôi phục toàn bộ hiệu ứng animation của Windows 11 (`MinAnimate`, `UserPreferencesMask`, `MenuShowDelay`, `TaskbarAnimations`, DWM Aero Peek và `SystemParametersInfo` live broadcast), tắt sạch **Recent files / Quick Access / Start & Jump Lists** (`-DisableRecentFiles`, kèm xoá lịch sử shortcut/Jump Lists cũ), chặn **trình theo dõi, telemetry & quảng cáo Windows** (`-DisableTelemetryAds`: Advertising ID, ContentDeliveryManager Start/Settings/Lock Screen ads, Explorer sync banners, feedback/tailored diagnostics, chính sách `HKLM` và dịch vụ `DiagTrack`/`dmwappushservice` khi chạy Admin), tuỳ chọn tắt độ trong suốt (`-DisableTransparency`), khởi động lại Explorer (`-RestartExplorer`) và xem trước an toàn (`-DryRun`).
