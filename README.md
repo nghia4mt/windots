@@ -22,7 +22,7 @@ pwsh -NoProfile -File .\windots-gui.ps1
 
 > **Mẹo quyền hạn:**
 > - **Cài Scoop & app:** mở cửa sổ **bình thường** (không cần *Run as administrator*).
-> - **Dọn app rác toàn máy / gỡ OneDrive / gỡ app hệ thống (Win32 Machine):** mở PowerShell bằng **Run as administrator** rồi chạy `.\windots-gui.ps1` (hoặc double-click `scripts\debloat.cmd`).
+> - **Các tính năng cần quyền Admin** (gỡ OneDrive, tạo điểm khôi phục System Restore, cài lại/sửa chữa Edge, gỡ app Win32 toàn máy): giao diện sẽ **tự động hiện popup hỏi chuyển sang quyền Administrator (UAC)** và mở lại đúng tab bạn đang làm việc — hoặc bạn có thể bấm nút **Restart as Admin** ngay trên thanh tiêu đề bất cứ lúc nào.
 
 ---
 
@@ -36,7 +36,7 @@ pwsh -NoProfile -File .\windots-gui.ps1
 | **Doctor & Maintenance** | Kiểm tra & bảo trì môi trường | Phát hiện PATH/biến môi trường chết, kiểm tra phiên bản công cụ/IDE/Edge & **ứng dụng khởi động cùng Windows** (`Startup apps`); tuỳ chọn cập nhật **Scoop** (`scoop update *`), dọn cache Scoop, cập nhật **Winget** (`winget upgrade --all`) và **cài lại / sửa chữa Microsoft Edge** (`-ReinstallEdge`). |
 | **Uninstall Apps** | Quét & gỡ sạch app đã cài | Bấm **Scan PC** (quét nền không đơ giao diện) để quét app **Win32**, **Scoop** và **Microsoft Store**, lọc tìm nhanh, xem trước bằng **Preview uninstall** rồi gỡ sạch kèm dọn thư mục dữ liệu thừa (`purge`). |
 | **Performance & Privacy** | Tắt animation, tối ưu Explorer & quyền riêng tư | Tách riêng 2 nhóm độc lập: **(1) Animations & độ trong suốt** và **(2) Quyền riêng tư & Explorer** (Recent files/Jump Lists, trình theo dõi & quảng cáo, Classic Windows 10 context menu, Dev Explorer). Bật/tắt riêng từng nhóm và khôi phục mặc định bất cứ lúc nào. |
-| **Debloat Browser** | Dọn tính năng thừa trên Microsoft Edge & Google Chrome | Tắt Copilot/Sidebar/AI, Shopping/Rewards/Wallet, tin MSN & tab quảng cáo, Privacy Sandbox, telemetry, Startup Boost/chạy nền & Lens overlay qua **HKCU browser policy chính thức** (không cần Admin, không đụng bookmark/mật khẩu, hoàn tác 100% bằng Restore). |
+| **Debloat Browser** | Dọn tính năng thừa & tuỳ chọn DNS trên Microsoft Edge & Google Chrome | Tắt Copilot/Sidebar/AI, Shopping/Rewards/Wallet, tin MSN & tab quảng cáo, Privacy Sandbox, telemetry, Startup Boost/chạy nền & Lens overlay, kèm tuỳ chọn **Secure DNS (DNS-over-HTTPS)** (Cloudflare, Google, Quad9, AdGuard, **NextDNS Public**, OpenDNS, Automatic, Off hoặc Custom DoH URL) qua **HKCU browser policy chính thức** (không cần Admin, không đụng bookmark/mật khẩu, hoàn tác 100% bằng Restore). |
 
 Mọi thao tác trên GUI đều hiển thị **chính xác lệnh sẽ chạy**, hỏi xác nhận trước khi thực thi và ghi log trực tiếp (log lưu tại `%TEMP%\windots-gui\`).
 
@@ -78,10 +78,11 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\install.ps1
 .\scripts\tweaks.ps1 -Action Apply -DisableRecentFiles -DisableTelemetryAds -ClassicContextMenu -DevExplorer -RestartExplorer
 .\scripts\tweaks.ps1 -Action Restore -DisableAnimations -DisableRecentFiles -DisableTelemetryAds -ClassicContextMenu -DevExplorer -RestartExplorer
 
-# 7. Dọn tính năng thừa trên Microsoft Edge & Google Chrome (xem trước / áp dụng / khôi phục)
+# 7. Dọn tính năng thừa & cấu hình Secure DNS (DoH) trên Microsoft Edge & Google Chrome
 .\scripts\debloat-browser.ps1 -Action Apply -AllEdge -AllChrome -DryRun
-.\scripts\debloat-browser.ps1 -Action Apply -AllEdge -AllChrome
-.\scripts\debloat-browser.ps1 -Action Restore -AllEdge -AllChrome
+.\scripts\debloat-browser.ps1 -Action Apply -AllEdge -AllChrome -EdgeDns -ChromeDns -DnsProvider Cloudflare
+.\scripts\debloat-browser.ps1 -Action Apply -EdgeDns -ChromeDns -DnsProvider Custom -DnsCustomUrl "https://dns.nextdns.io/your-id"
+.\scripts\debloat-browser.ps1 -Action Restore -AllEdge -AllChrome -EdgeDns -ChromeDns
 ```
 
 ---
@@ -104,8 +105,13 @@ windots/
 ├─ start-gui.cmd             # Double-click để mở nhanh GUI
 ├─ windots-gui.ps1           # Giao diện WinForms chính (7 tab)
 ├─ config/
+│  ├─ README.md              # Bản đồ khôi phục cấu hình khi đổi máy mới
 │  ├─ apps.json              # Danh sách app, bucket & profile dùng chung
-│  └─ PowerShell/            # Cấu hình PowerShell 7 sao lưu sẵn
+│  ├─ PowerShell/            # -> Documents\PowerShell\
+│  ├─ Neovim/                # -> %LOCALAPPDATA%\nvim\
+│  ├─ WindowsTerminal/       # -> Windows Terminal LocalState\
+│  ├─ VSCode/                # -> %APPDATA%\Code\User\
+│  └─ Git/                   # -> %USERPROFILE%\ (.gitconfig)
 ├─ scripts/
 │  ├─ install.ps1            # Cài Scoop/Winget, app & khôi phục cấu hình
 │  ├─ backup.ps1             # Sao lưu cấu hình PowerShell/Neovim/Terminal/VS Code/Git

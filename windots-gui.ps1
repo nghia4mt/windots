@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.0
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     WinForms GUI for Windots (install and debloat).
@@ -21,6 +21,8 @@ param(
     [switch] $SkipApps,
     [switch] $SkipConfig,
     [switch] $SymlinkConfig,
+    [ValidateRange(0, 6)]
+    [int] $InitialTab = 0,
     [switch] $SelfTest,
     [switch] $Simulate
 )
@@ -344,6 +346,73 @@ function New-GuiPlan {
     }
 }
 
+function Start-GuiElevatedRelaunch {
+    param(
+        [int] $TabIndex = 0
+    )
+
+    if ($TabIndex -lt 0 -or $TabIndex -gt 6) { $TabIndex = 0 }
+
+    # Never spawn a real UAC prompt while a headless test prompt hook is active.
+    if ($script:PromptHook) {
+        return $false
+    }
+
+    $exe = (Get-Process -Id $PID).Path
+    if ([string]::IsNullOrWhiteSpace($exe)) {
+        Add-GuiLogLine -Line '[fail] Cannot resolve the current pwsh executable path for elevation.'
+        return $false
+    }
+
+    $guiScript = Join-Path -Path $script:RepoRoot -ChildPath 'windots-gui.ps1'
+    if (-not (Test-Path -LiteralPath $guiScript)) {
+        Add-GuiLogLine -Line "[fail] windots-gui.ps1 not found at $guiScript."
+        return $false
+    }
+
+    $argString = '-NoProfile -ExecutionPolicy Bypass -File ' + (Format-GuiArgument -Value $guiScript) + " -InitialTab $TabIndex"
+    try {
+        [void](Start-Process -FilePath $exe -ArgumentList $argString -Verb RunAs -WorkingDirectory $script:RepoRoot -ErrorAction Stop)
+        return $true
+    }
+    catch {
+        $base = $_.Exception.GetBaseException()
+        $cancelled = ($base -is [System.ComponentModel.Win32Exception] -and $base.NativeErrorCode -eq 1223) -or
+            ($_.Exception.Message -match 'canceled by the user|cancelled by the user')
+        if ($cancelled) {
+            Add-GuiLogLine -Line '[warn] Elevation was cancelled at the UAC prompt.'
+            Set-GuiStatus -Text 'Elevation cancelled' -Color ([System.Drawing.Color]::DarkOrange)
+        }
+        else {
+            Add-GuiLogLine -Line "[fail] Could not relaunch as Administrator: $($_.Exception.Message)"
+            Set-GuiStatus -Text 'Elevation failed' -Color ([System.Drawing.Color]::Red)
+            [void](Show-GuiPrompt -Text "Could not restart Windots as Administrator:`r`n$($_.Exception.Message)" -Title 'Administrator required' -Buttons 'OK' -Icon 'Error')
+        }
+        return $false
+    }
+}
+
+function Request-GuiElevation {
+    param(
+        [Parameter(Mandatory)][string] $Reason,
+        [int] $TabIndex = -1
+    )
+
+    if ($TabIndex -lt 0) {
+        $TabIndex = if ($script:Ui.ContainsKey('TaskTabs') -and $script:Ui.TaskTabs) { [int]$script:Ui.TaskTabs.SelectedIndex } else { 0 }
+    }
+
+    $text = "$Reason`r`n`r`nRestart Windots as Administrator now? (Windows UAC will prompt for permission and reopen this tab.)"
+    $answer = Show-GuiPrompt -Text $text -Title 'Administrator required' -Buttons 'YesNo' -Icon 'Warning'
+    if ($answer -ne 'Yes') { return $false }
+
+    $launched = Start-GuiElevatedRelaunch -TabIndex $TabIndex
+    if ($launched -and $script:Ui.ContainsKey('Form') -and $script:Ui.Form -and (-not $script:Ui.Form.IsDisposed)) {
+        $script:Ui.Form.Close()
+    }
+    return [bool]$launched
+}
+
 function Start-GuiRelaunch {
     $launch = 'pwsh -NoProfile -File "{0}"' -f $PSCommandPath
     $text = @(
@@ -443,14 +512,20 @@ function Set-GuiBusyState {
     $script:Running = $Busy
     if ($script:Ui.ContainsKey('TaskTabs')) {
         $script:Ui.TaskTabs.Enabled = -not $Busy
-        foreach ($name in @('DebloatAppsList', 'DebloatSelectAllButton', 'DebloatClearAppsButton', 'DebloatSearchBox', 'DebloatScanButton', 'BackupNeovimBox', 'BackupTerminalBox', 'BackupVSCodeBox', 'BackupGitBox', 'BackupDestinationBox', 'BackupBrowseButton', 'BackupMirrorBox', 'PreviewBackupButton', 'DoctorUpdateScoopBox', 'DoctorCleanupScoopBox', 'DoctorUpdateWingetBox', 'DoctorReinstallEdgeBox', 'UninstallAppsList', 'UninstallSearchBox', 'UninstallSourceBox', 'UninstallScanButton', 'UninstallSelectVisibleButton', 'UninstallClearButton', 'UninstallCleanLeftoversBox', 'UninstallRestorePointBox', 'ApplyUninstallButton', 'TweakDisableRadio', 'TweakRestoreRadio', 'TweakAnimationsBox', 'TweakRecentFilesBox', 'TweakTelemetryAdsBox', 'TweakClassicMenuBox', 'TweakDevExplorerBox', 'TweakTransparencyBox', 'TweakRestartExplorerBox', 'TweakRefreshButton', 'PreviewTweakButton', 'BrowserApplyRadio', 'BrowserRestoreRadio', 'BrowserEdgeAllButton', 'BrowserEdgeNoneButton', 'BrowserEdgeAIBox', 'BrowserEdgeShoppingBox', 'BrowserEdgeNewTabBox', 'BrowserEdgeTelemetryBox', 'BrowserEdgeBackgroundBox', 'BrowserChromeAllButton', 'BrowserChromeNoneButton', 'BrowserChromeAIBox', 'BrowserChromeAdsBox', 'BrowserChromeTelemetryBox', 'BrowserChromeBackgroundBox', 'PreviewBrowserButton')) {
+        foreach ($name in @('DebloatAppsList', 'DebloatSelectAllButton', 'DebloatClearAppsButton', 'DebloatSearchBox', 'DebloatScanButton', 'BackupNeovimBox', 'BackupTerminalBox', 'BackupVSCodeBox', 'BackupGitBox', 'BackupDestinationBox', 'BackupBrowseButton', 'BackupMirrorBox', 'PreviewBackupButton', 'DoctorUpdateScoopBox', 'DoctorCleanupScoopBox', 'DoctorUpdateWingetBox', 'DoctorReinstallEdgeBox', 'UninstallAppsList', 'UninstallSearchBox', 'UninstallSourceBox', 'UninstallScanButton', 'UninstallSelectVisibleButton', 'UninstallClearButton', 'UninstallCleanLeftoversBox', 'UninstallRestorePointBox', 'ApplyUninstallButton', 'TweakDisableRadio', 'TweakRestoreRadio', 'TweakAnimationsBox', 'TweakRecentFilesBox', 'TweakTelemetryAdsBox', 'TweakClassicMenuBox', 'TweakDevExplorerBox', 'TweakTransparencyBox', 'TweakRestartExplorerBox', 'TweakRefreshButton', 'PreviewTweakButton', 'BrowserApplyRadio', 'BrowserRestoreRadio', 'BrowserEdgeAllButton', 'BrowserEdgeNoneButton', 'BrowserEdgeAIBox', 'BrowserEdgeShoppingBox', 'BrowserEdgeNewTabBox', 'BrowserEdgeTelemetryBox', 'BrowserEdgeBackgroundBox', 'BrowserChromeAllButton', 'BrowserChromeNoneButton', 'BrowserChromeAIBox', 'BrowserChromeAdsBox', 'BrowserChromeTelemetryBox', 'BrowserChromeBackgroundBox', 'BrowserDnsEdgeBox', 'BrowserDnsChromeBox', 'BrowserDnsProviderBox', 'BrowserDnsCustomUrlBox', 'PreviewBrowserButton')) {
             if ($script:Ui.ContainsKey($name)) { $script:Ui[$name].Enabled = -not $Busy }
+        }
+        if ((Get-Command Update-GuiBrowserDnsControls -ErrorAction SilentlyContinue) -and (-not $Busy)) {
+            Update-GuiBrowserDnsControls
         }
         $script:Ui.ApplyDebloatButton.Enabled = -not $Busy
         foreach ($box in $script:Ui.DebloatOptions.Values) { $box.Enabled = -not $Busy }
     }
     $script:Ui.RunButton.Enabled = -not $Busy
     $script:Ui.CancelButton.Enabled = $Busy
+    if ($script:Ui.ContainsKey('ElevateButton') -and $script:Ui.ElevateButton) {
+        $script:Ui.ElevateButton.Enabled = (-not $Busy) -and (-not $script:IsAdmin)
+    }
     foreach ($name in @('PresetBox', 'SkipScoopBox', 'SkipAppsBox', 'SkipConfigBox', 'InstallScoopBox', 'RestoreConfigBox')) {
         if ($script:Ui.ContainsKey($name) -and $script:Ui[$name]) { $script:Ui[$name].Enabled = -not $Busy }
     }
@@ -520,6 +595,9 @@ function Update-GuiPreview {
         }
     }
     if ($isBrowser) {
+        if (Get-Command Update-GuiBrowserDnsControls -ErrorAction SilentlyContinue) {
+            Update-GuiBrowserDnsControls
+        }
         $target = Join-Path (Split-Path $script:InstallScript -Parent) 'debloat-browser.ps1'
         $action = if ($script:Ui.ContainsKey('BrowserRestoreRadio') -and $script:Ui.BrowserRestoreRadio.Checked) { 'Restore' } else { 'Apply' }
         $edgeAI = $script:Ui.ContainsKey('BrowserEdgeAIBox') -and $script:Ui.BrowserEdgeAIBox.Checked
@@ -531,7 +609,20 @@ function Update-GuiPreview {
         $chromeAds = $script:Ui.ContainsKey('BrowserChromeAdsBox') -and $script:Ui.BrowserChromeAdsBox.Checked
         $chromeTelemetry = $script:Ui.ContainsKey('BrowserChromeTelemetryBox') -and $script:Ui.BrowserChromeTelemetryBox.Checked
         $chromeBackground = $script:Ui.ContainsKey('BrowserChromeBackgroundBox') -and $script:Ui.BrowserChromeBackgroundBox.Checked
-        $hasSelection = $edgeAI -or $edgeShopping -or $edgeNewTab -or $edgeTelemetry -or $edgeBackground -or $chromeAI -or $chromeAds -or $chromeTelemetry -or $chromeBackground
+        $edgeDns = $script:Ui.ContainsKey('BrowserDnsEdgeBox') -and $script:Ui.BrowserDnsEdgeBox.Checked
+        $chromeDns = $script:Ui.ContainsKey('BrowserDnsChromeBox') -and $script:Ui.BrowserDnsChromeBox.Checked
+        $dnsSelected = $edgeDns -or $chromeDns
+        $dnsProvider = 'Cloudflare'
+        if ($script:Ui.ContainsKey('BrowserDnsProviderBox') -and $script:Ui.BrowserDnsProviderBox.SelectedItem) {
+            $selDns = $script:Ui.BrowserDnsProviderBox.SelectedItem
+            if ($selDns.PSObject.Properties['Key']) { $dnsProvider = [string]$selDns.Key }
+        }
+        $dnsCustomUrl = if ($dnsProvider -eq 'Custom' -and $script:Ui.ContainsKey('BrowserDnsCustomUrlBox')) {
+            $script:Ui.BrowserDnsCustomUrlBox.Text.Trim()
+        }
+        else { '' }
+        $dnsInvalidCustom = ($action -eq 'Apply') -and $dnsSelected -and ($dnsProvider -eq 'Custom') -and (-not (Test-GuiDnsTemplateUrl -Url $dnsCustomUrl))
+        $hasSelection = $edgeAI -or $edgeShopping -or $edgeNewTab -or $edgeTelemetry -or $edgeBackground -or $chromeAI -or $chromeAds -or $chromeTelemetry -or $chromeBackground -or $dnsSelected
         $plan = New-GuiBrowserDebloatPlan -ScriptPath $target `
             -Action $action `
             -EdgeAIAndSidebar:$edgeAI `
@@ -542,16 +633,20 @@ function Update-GuiPreview {
             -ChromeAI:$chromeAI `
             -ChromeAdsAndPrivacySandbox:$chromeAds `
             -ChromeTelemetryAndReporting:$chromeTelemetry `
-            -ChromeBackgroundAndBloat:$chromeBackground
+            -ChromeBackgroundAndBloat:$chromeBackground `
+            -EdgeDns:$edgeDns `
+            -ChromeDns:$chromeDns `
+            -DnsProvider $dnsProvider `
+            -DnsCustomUrl $dnsCustomUrl
         $exists = Test-Path -LiteralPath $target
-        $script:Ui.PreviewBox.Text = if (-not $exists) { "(missing) $target" } elseif (-not $hasSelection) { 'Select one or more Microsoft Edge or Google Chrome categories to preview browser policies.' } else { $plan.CommandLine }
-        $script:Ui.PreviewBox.ForeColor = if ($exists) { [System.Drawing.Color]::Black } else { [System.Drawing.Color]::Red }
-        $canRun = $exists -and $hasSelection -and (-not $script:Running)
+        $script:Ui.PreviewBox.Text = if (-not $exists) { "(missing) $target" } elseif (-not $hasSelection) { 'Select one or more Microsoft Edge / Google Chrome categories or Secure DNS targets to preview browser policies.' } elseif ($dnsInvalidCustom) { 'Enter a valid https:// DNS-over-HTTPS URL (e.g. https://dns.nextdns.io/your-id) for Custom DNS.' } else { $plan.CommandLine }
+        $script:Ui.PreviewBox.ForeColor = if ((-not $exists) -or $dnsInvalidCustom) { [System.Drawing.Color]::Red } else { [System.Drawing.Color]::Black }
+        $canRun = $exists -and $hasSelection -and (-not $dnsInvalidCustom) -and (-not $script:Running)
         $script:Ui.RunButton.Enabled = $canRun
         if ($script:Ui.ContainsKey('PreviewBrowserButton')) {
             $script:Ui.PreviewBrowserButton.Enabled = $canRun
         }
-        $script:Preview = if ($exists -and $hasSelection) { $plan } else { $null }
+        $script:Preview = if ($exists -and $hasSelection -and (-not $dnsInvalidCustom)) { $plan } else { $null }
         return
     }
     if ($isTweaks) {
@@ -863,6 +958,10 @@ function Invoke-GuiRunClick {
                     -ChromeAdsAndPrivacySandbox:$plan.ChromeAdsAndPrivacySandbox `
                     -ChromeTelemetryAndReporting:$plan.ChromeTelemetryAndReporting `
                     -ChromeBackgroundAndBloat:$plan.ChromeBackgroundAndBloat `
+                    -EdgeDns:$plan.EdgeDns `
+                    -ChromeDns:$plan.ChromeDns `
+                    -DnsProvider $plan.DnsProvider `
+                    -DnsCustomUrl $plan.DnsCustomUrl `
                     -DryRun
                 $title = 'Preview browser debloat'
                 $promptText = "Preview Microsoft Edge & Google Chrome policy changes without modifying the registry?`r`n`r`n$($plan.CommandLine)"
@@ -919,7 +1018,7 @@ function Invoke-GuiRunClick {
         elseif ($isDoctor) {
             $targetScript = $plan.ScriptPath
             if ((-not $script:IsAdmin) -and $plan.ReinstallEdge) {
-                [void](Show-GuiPrompt -Text 'Reinstalling or repairing Microsoft Edge (and clearing any EdgeUpdate block policies or folder locks) requires administrator rights. Close this window, open PowerShell as administrator and launch windots-gui.ps1 again, or uncheck Reinstall Microsoft Edge.' -Title 'Administrator required' -Buttons 'OK' -Icon 'Warning')
+                [void](Request-GuiElevation -Reason 'Reinstalling or repairing Microsoft Edge (and clearing any EdgeUpdate block policies or folder locks) requires administrator rights.')
                 return
             }
             $title = 'Run doctor'
@@ -929,14 +1028,14 @@ function Invoke-GuiRunClick {
             $targetScript = $plan.ScriptPath
             if ($ApplyUninstall) {
                 if ((-not $script:IsAdmin) -and $plan.CreateRestorePoint) {
-                    [void](Show-GuiPrompt -Text 'Creating a System Restore point requires administrator rights. Open PowerShell as administrator and launch the GUI again, or clear the restore point option.' -Title 'Administrator required' -Buttons 'OK' -Icon 'Warning')
+                    [void](Request-GuiElevation -Reason 'Creating a System Restore point requires administrator rights.')
                     return
                 }
                 if (-not $script:IsAdmin -and $script:Ui.ContainsKey('UninstallCatalog')) {
                     $machineSelected = @($script:Ui.UninstallCatalog | Where-Object { $_.Scope -eq 'Machine' -and $plan.Apps -contains $_.Id })
                     if ($machineSelected.Count -gt 0) {
                         $names = ($machineSelected | ForEach-Object { $_.Name }) -join ', '
-                        [void](Show-GuiPrompt -Text "The following machine-wide (HKLM) app(s) require administrator rights to uninstall:`r`n$names`r`n`r`nRelaunch the GUI from an elevated PowerShell window, or uncheck them to uninstall per-user apps only." -Title 'Administrator required' -Buttons 'OK' -Icon 'Warning')
+                        [void](Request-GuiElevation -Reason "The following machine-wide (HKLM) app(s) require administrator rights to uninstall:`r`n$names")
                         return
                     }
                 }
@@ -960,7 +1059,7 @@ function Invoke-GuiRunClick {
                 $options = @{}
                 foreach ($key in $script:Ui.DebloatOptions.Keys) { $options[$key] = $script:Ui.DebloatOptions[$key].Checked }
                 if ((-not $script:IsAdmin) -and ($options.RemoveOneDrive -or $options.CreateRestorePoint)) {
-                    [void](Show-GuiPrompt -Text 'OneDrive removal and restore-point creation require administrator rights. Close this window, open PowerShell as administrator and launch the GUI again, then preview the cleanup. Or clear these options to clean the current user.' -Title 'Administrator required' -Buttons OK -Icon Warning)
+                    [void](Request-GuiElevation -Reason 'OneDrive removal and restore-point creation require administrator rights.')
                     return
                 }
                 $plan = New-GuiDebloatPlan -ScriptPath $targetScript -Options $options -DryRun $false -SelectedApps $script:Ui.DebloatSelectedApps.ToArray()
@@ -1156,6 +1255,11 @@ function Invoke-GuiFormClosing {
 # --- form ------------------------------------------------------------------
 
 function New-WindotsForm {
+    param(
+        [ValidateRange(0, 6)]
+        [int] $InitialTab = 0
+    )
+
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
 
@@ -1193,10 +1297,11 @@ function New-WindotsForm {
     $headerBar.BackColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
     $headerBar.Padding = [System.Windows.Forms.Padding]::new(16, 8, 16, 8)
     $headerBar.Margin = [System.Windows.Forms.Padding]::new(0)
-    $headerBar.ColumnCount = 2
+    $headerBar.ColumnCount = 3
     $headerBar.RowCount = 1
     [void]$headerBar.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
     [void]$headerBar.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$headerBar.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
     [void]$headerBar.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
     $root.Controls.Add($headerBar, 0, 0)
 
@@ -1237,6 +1342,25 @@ function New-WindotsForm {
     $infoLabel.Text = "pwsh $($PSVersionTable.PSVersion)  |  repo: $($script:RepoRoot)  |  admin: $adminText"
     $infoLabel.ForeColor = [System.Drawing.Color]::FromArgb(203, 213, 225)
     $headerBar.Controls.Add($infoLabel, 1, 0)
+
+    $elevateButton = [System.Windows.Forms.Button]::new()
+    $elevateButton.Name = 'ElevateButton'
+    $elevateButton.Text = 'Restart as Admin'
+    $elevateButton.Size = [System.Drawing.Size]::new(124, 26)
+    $elevateButton.Anchor = [System.Windows.Forms.AnchorStyles]'Right'
+    $elevateButton.Margin = [System.Windows.Forms.Padding]::new(12, 0, 0, 0)
+    $elevateButton.Visible = -not $script:IsAdmin
+    $elevateButton.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+    $elevateButton.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $elevateButton.UseVisualStyleBackColor = $false
+    $elevateButton.BackColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
+    $elevateButton.ForeColor = [System.Drawing.Color]::White
+    $elevateButton.Font = [System.Drawing.Font]::new('Segoe UI', 8.5, [System.Drawing.FontStyle]::Bold)
+    $elevateButton.FlatAppearance.BorderSize = 1
+    $elevateButton.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
+    $elevateButton.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+    $elevateButton.FlatAppearance.MouseDownBackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+    $headerBar.Controls.Add($elevateButton, 2, 0)
 
     # --- 2. Optional elevated-session strip --------------------------------
     $adminStrip = [System.Windows.Forms.TableLayoutPanel]::new()
@@ -1366,8 +1490,9 @@ function New-WindotsForm {
     $profileBox.Dock = 'Fill'
     $profileBox.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
     $profileBox.Margin = [System.Windows.Forms.Padding]::new(0, 1, 0, 0)
+    [void]$profileBox.Items.Add('Select profile...')
     foreach ($profileName in $script:AppProfiles.Keys) { [void]$profileBox.Items.Add($profileName) }
-    if ($profileBox.Items.Count -gt 0) { $profileBox.SelectedIndex = 0 }
+    $profileBox.SelectedIndex = 0
     $installFilterRow.Controls.Add($profileBox, 1, 0)
 
     $installAppsList = [System.Windows.Forms.CheckedListBox]::new()
@@ -1391,8 +1516,7 @@ function New-WindotsForm {
             DisplayText = if ($installed) { "$($entry.Label)  [Installed]" } else { $entry.Label }
         }
         $installCatalog.Add($item)
-        [void]$installAppsList.Items.Add($item, [bool]$entry.IsDefault)
-        if ($entry.IsDefault) { $script:Ui.InstallSelectedApps.Add($entry.Spec) }
+        [void]$installAppsList.Items.Add($item, $false)
     }
     $script:Ui.InstallCatalog = $installCatalog.ToArray()
     $script:Ui.InstallAppsList = $installAppsList
@@ -1486,7 +1610,7 @@ function New-WindotsForm {
     $installScoopBox.Name = 'InstallScoopBox'
     $installScoopBox.Text = 'Install Scoop if not installed'
     $installScoopBox.AutoSize = $true
-    $installScoopBox.Checked = $true
+    $installScoopBox.Checked = $false
     $installScoopBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
     $installScoopBox.Font = [System.Drawing.Font]::new('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
     $installScoopBox.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
@@ -1515,7 +1639,7 @@ function New-WindotsForm {
     $restoreConfigBox.Text = 'Restore PowerShell & editor config'
     $restoreConfigBox.UseMnemonic = $false
     $restoreConfigBox.AutoSize = $true
-    $restoreConfigBox.Checked = $true
+    $restoreConfigBox.Checked = $false
     $restoreConfigBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
     $restoreConfigBox.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
     $optionsCard.Controls.Add($restoreConfigBox, 0, 1)
@@ -1815,6 +1939,7 @@ function New-WindotsForm {
     $script:Ui = @{
         Form                    = $form
         InfoLabel               = $infoLabel
+        ElevateButton           = $elevateButton
         AdminStrip              = $adminStrip
         AdminBanner             = $adminBanner
         RelaunchButton          = $relaunchButton
@@ -1921,6 +2046,11 @@ function New-WindotsForm {
 
     $relaunchButton.Add_Click({ Start-GuiRelaunch })
 
+    $elevateButton.Add_Click({
+            if ($script:Running -or $script:IsAdmin) { return }
+            [void](Request-GuiElevation -Reason 'Switch this Windots window to Administrator mode (for OneDrive removal, Edge repair, System Restore points, and machine-wide uninstall).')
+        })
+
     $logButton.Add_Click({
             if (-not (Assert-GuiLogDir)) { return }
             try { Start-Process -FilePath $script:LogDir } catch { }
@@ -1947,6 +2077,10 @@ function New-WindotsForm {
     $timer.Interval = 300
     $timer.Add_Tick({ Update-GuiRunTick })
     $script:Timer = $timer
+
+    if ($InitialTab -ge 0 -and $InitialTab -lt $taskTabs.TabPages.Count) {
+        $taskTabs.SelectedIndex = $InitialTab
+    }
 
     Update-GuiPreview
 
@@ -2109,7 +2243,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
-$mainForm = New-WindotsForm
+$mainForm = New-WindotsForm -InitialTab $InitialTab
 try {
     [void]$mainForm.ShowDialog()
 }

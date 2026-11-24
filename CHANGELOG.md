@@ -5,6 +5,19 @@ Mọi thay đổi đáng chú ý của repo này được ghi ở đây.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-24
+
+### Added
+
+- `scripts\debloat-browser.ps1`, `scripts\gui-logic.ps1`, `scripts\gui-panels.ps1` & `windots-gui.ps1`: bổ sung tuỳ chọn **Secure DNS (DNS-over-HTTPS)** cho Microsoft Edge và Google Chrome qua HKCU browser policies (`DnsOverHttpsMode`, `DnsOverHttpsTemplates`) với các preset sẵn có (**Cloudflare**, **Cloudflare Security/Family**, **Google**, **Quad9**, **AdGuard**, **AdGuard Family**, **NextDNS Public**, **OpenDNS**, **Automatic**, **Off**) và **Custom DoH URL** có kiểm tra định dạng `https://` hợp lệ, hoàn tác 100% qua Restore.
+- `windots-gui.ps1`: tự động hiện popup xác nhận nâng quyền **Administrator (UAC)** (`Request-GuiElevation`, `Start-GuiElevatedRelaunch`) và mở lại đúng tab đang làm việc (`-InitialTab`) khi chạy các thao tác yêu cầu quyền Admin (gỡ OneDrive, tạo System Restore point, cài lại/sửa chữa Edge, gỡ app Win32 toàn máy); bổ sung nút **Restart as Admin** trên thanh tiêu đề khi đang mở ở chế độ thường.
+- `config\README.md` cùng các thư mục cấu hình chuẩn hoá sẵn (`config\Neovim\`, `config\WindowsTerminal\`, `config\VSCode\`, `config\Git\`): tối ưu bố cục thư mục `config\` để người dùng đặt sẵn cấu hình cá nhân và sao chép/khôi phục nhanh khi đổi máy mới.
+
+### Changed
+
+- `windots-gui.ps1` & `scripts\gui-panels.ps1`: mở giao diện mặc định **bỏ chọn (uncheck) toàn bộ** các mục ở cả tab **Install** (danh sách app, Scoop, Restore config, Symlink; dropdown Profile bắt đầu ở `Select profile...`) và tab **Debloat Browser** để tránh chạy nhầm thao tác ngoài ý muốn.
+- `scripts\common.ps1`, `scripts\install.ps1` & `scripts\backup.ps1`: tự động bỏ qua file `.gitkeep` và không tạo thư mục đích trống khi các thư mục con trong `config\` chưa có file cấu hình thật; `-Mirror` giữ nguyên `.gitkeep`.
+
 ## [1.4.0] - 2026-11-24
 
 ### Added

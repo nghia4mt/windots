@@ -48,7 +48,7 @@ if ($Mirror -and -not $Destination.StartsWith([IO.Path]::GetFullPath($RepoRoot),
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $documents   = Get-DocumentsFolder
-$skipPattern = '\.(bak|log|tmp)$|\.bak\.'
+$skipPattern = '\.(bak|log|tmp)$|\.bak\.|^\.gitkeep$'
 $stats       = @{ Total = 0; Changed = 0; Failed = 0 }
 
 function Write-BackupPlan {

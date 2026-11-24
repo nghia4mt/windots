@@ -491,6 +491,50 @@ function New-GuiTweakPlan {
     }
 }
 
+function Get-GuiBrowserDnsCatalog {
+    return @(
+        [pscustomobject]@{ Key = 'Cloudflare'; Label = 'Cloudflare (1.1.1.1)'; Mode = 'secure'; Template = 'https://cloudflare-dns.com/dns-query' }
+        [pscustomobject]@{ Key = 'CloudflareSecurity'; Label = 'Cloudflare Security (1.1.1.2 - malware)'; Mode = 'secure'; Template = 'https://security.cloudflare-dns.com/dns-query' }
+        [pscustomobject]@{ Key = 'CloudflareFamily'; Label = 'Cloudflare Family (1.1.1.3 - family)'; Mode = 'secure'; Template = 'https://family.cloudflare-dns.com/dns-query' }
+        [pscustomobject]@{ Key = 'Google'; Label = 'Google Public DNS (8.8.8.8)'; Mode = 'secure'; Template = 'https://dns.google/dns-query' }
+        [pscustomobject]@{ Key = 'Quad9'; Label = 'Quad9 (9.9.9.9 - security)'; Mode = 'secure'; Template = 'https://dns.quad9.net/dns-query' }
+        [pscustomobject]@{ Key = 'AdGuard'; Label = 'AdGuard DNS (Ad-blocking)'; Mode = 'secure'; Template = 'https://dns.adguard-dns.com/dns-query' }
+        [pscustomobject]@{ Key = 'AdGuardFamily'; Label = 'AdGuard Family (Ads & family)'; Mode = 'secure'; Template = 'https://family.adguard-dns.com/dns-query' }
+        [pscustomobject]@{ Key = 'NextDNS'; Label = 'NextDNS (Public)'; Mode = 'secure'; Template = 'https://chromium.dns.nextdns.io' }
+        [pscustomobject]@{ Key = 'OpenDNS'; Label = 'OpenDNS (Cisco)'; Mode = 'secure'; Template = 'https://doh.opendns.com/dns-query' }
+        [pscustomobject]@{ Key = 'Automatic'; Label = 'Automatic (OS / ISP DoH)'; Mode = 'automatic'; Template = '' }
+        [pscustomobject]@{ Key = 'Off'; Label = 'Disable Secure DNS (Off)'; Mode = 'off'; Template = '' }
+        [pscustomobject]@{ Key = 'Custom'; Label = 'Custom DoH URL (e.g. NextDNS)...'; Mode = 'secure'; Template = '' }
+    )
+}
+
+function Test-GuiDnsTemplateUrl {
+    param([string] $Url)
+
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
+    $trimmed = $Url.Trim()
+    if ($trimmed -match '[\r\n"`<>]') { return $false }
+
+    $tokens = @($trimmed -split '\s+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($tokens.Count -eq 0) { return $false }
+
+    foreach ($token in $tokens) {
+        if (-not $token.StartsWith('https://', [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $false
+        }
+        $probe = $token -replace '\{\?dns\}$', ''
+        if ($probe -match '[\{\}]') { return $false }
+        $uri = $null
+        if (-not [System.Uri]::TryCreate($probe, [System.UriKind]::Absolute, [ref]$uri)) {
+            return $false
+        }
+        if ($uri.Scheme -ne 'https' -or [string]::IsNullOrWhiteSpace($uri.Host)) {
+            return $false
+        }
+    }
+    return $true
+}
+
 function New-GuiBrowserDebloatPlan {
     param(
         [Parameter(Mandatory)][string] $ScriptPath,
@@ -505,6 +549,11 @@ function New-GuiBrowserDebloatPlan {
         [switch] $ChromeAdsAndPrivacySandbox,
         [switch] $ChromeTelemetryAndReporting,
         [switch] $ChromeBackgroundAndBloat,
+        [switch] $EdgeDns,
+        [switch] $ChromeDns,
+        [ValidateSet('Cloudflare', 'CloudflareSecurity', 'CloudflareFamily', 'Google', 'Quad9', 'AdGuard', 'AdGuardFamily', 'NextDNS', 'OpenDNS', 'Automatic', 'Off', 'Custom')]
+        [string] $DnsProvider = 'Cloudflare',
+        [string] $DnsCustomUrl = '',
         [switch] $DryRun
     )
 
@@ -520,6 +569,18 @@ function New-GuiBrowserDebloatPlan {
     if ($ChromeAdsAndPrivacySandbox) { $arguments.Add('-ChromeAdsAndPrivacySandbox') }
     if ($ChromeTelemetryAndReporting) { $arguments.Add('-ChromeTelemetryAndReporting') }
     if ($ChromeBackgroundAndBloat) { $arguments.Add('-ChromeBackgroundAndBloat') }
+    if ($EdgeDns) { $arguments.Add('-EdgeDns') }
+    if ($ChromeDns) { $arguments.Add('-ChromeDns') }
+
+    $trimmedCustomUrl = if ($null -ne $DnsCustomUrl) { ($DnsCustomUrl.Trim() -replace '\s+', ' ') } else { '' }
+    if (($EdgeDns -or $ChromeDns) -and $Action -eq 'Apply') {
+        $arguments.Add('-DnsProvider')
+        $arguments.Add($DnsProvider)
+        if ($DnsProvider -eq 'Custom' -and -not [string]::IsNullOrWhiteSpace($trimmedCustomUrl)) {
+            $arguments.Add('-DnsCustomUrl')
+            $arguments.Add((Format-GuiArgument -Value $trimmedCustomUrl))
+        }
+    }
     if ($DryRun) { $arguments.Add('-DryRun') }
 
     $argumentText = $arguments -join ' '
@@ -539,6 +600,10 @@ function New-GuiBrowserDebloatPlan {
         ChromeAdsAndPrivacySandbox  = [bool]$ChromeAdsAndPrivacySandbox
         ChromeTelemetryAndReporting = [bool]$ChromeTelemetryAndReporting
         ChromeBackgroundAndBloat    = [bool]$ChromeBackgroundAndBloat
+        EdgeDns                     = [bool]$EdgeDns
+        ChromeDns                   = [bool]$ChromeDns
+        DnsProvider                 = $DnsProvider
+        DnsCustomUrl                = $trimmedCustomUrl
         DryRun                      = [bool]$DryRun
         Arguments                   = $argumentText
         CommandLine                 = $commandLine

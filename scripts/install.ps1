@@ -463,10 +463,13 @@ function Restore-PowerShellConfig {
         $source = Join-Path $ConfigRoot $name
         if (-not (Test-PathExists $source)) { continue }
 
+        $excludePattern = if ($name -eq 'VSCode') { '^(extensions\.txt|\.gitkeep)$' } else { '^\.gitkeep$' }
+        $pendingFiles = @(Get-ChildItem -LiteralPath $source -File -Recurse | Where-Object { $_.Name -notmatch $excludePattern })
+        if ($pendingFiles.Count -eq 0) { continue }
+
         $target = $targets[$name]
         Write-Info "$name -> $target"
 
-        $excludePattern = if ($name -eq 'VSCode') { '^extensions\.txt$' } else { $null }
         Copy-Tree -Source $source -Target $target -Exclude $excludePattern -Action {
             param($file, $relative, $destination)
 

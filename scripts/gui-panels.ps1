@@ -1448,6 +1448,58 @@ function New-GuiDebloatPanel {
     return $panel
 }
 
+function Update-GuiBrowserDnsControls {
+    if (-not $script:Ui.ContainsKey('BrowserDnsProviderBox') -or -not $script:Ui.ContainsKey('BrowserDnsCustomUrlBox')) { return }
+
+    $edgeDns = $script:Ui.ContainsKey('BrowserDnsEdgeBox') -and $script:Ui.BrowserDnsEdgeBox.Checked
+    $chromeDns = $script:Ui.ContainsKey('BrowserDnsChromeBox') -and $script:Ui.BrowserDnsChromeBox.Checked
+    $dnsSelected = $edgeDns -or $chromeDns
+    $isRestore = $script:Ui.ContainsKey('BrowserRestoreRadio') -and $script:Ui.BrowserRestoreRadio.Checked
+
+    $selected = $script:Ui.BrowserDnsProviderBox.SelectedItem
+    $providerKey = if ($selected -and $selected.PSObject.Properties['Key']) { [string]$selected.Key } else { 'Cloudflare' }
+    $providerTemplate = if ($selected -and $selected.PSObject.Properties['Template']) { [string]$selected.Template } else { '' }
+    $isCustom = ($providerKey -eq 'Custom')
+
+    $canEditDns = (-not $script:Running) -and $dnsSelected -and (-not $isRestore)
+    $script:Ui.BrowserDnsProviderBox.Enabled = $canEditDns
+    $script:Ui.BrowserDnsCustomUrlBox.Enabled = $canEditDns
+    $script:Ui.BrowserDnsCustomUrlBox.ReadOnly = (-not $isCustom)
+
+    $displayUrl = if ($isRestore) {
+        '(Restore mode removes DnsOverHttpsMode & DnsOverHttpsTemplates policies)'
+    }
+    elseif ($isCustom) {
+        if ($script:Ui.ContainsKey('BrowserDnsCustomUrlDraft')) { [string]$script:Ui.BrowserDnsCustomUrlDraft } else { '' }
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace($providerTemplate)) {
+        $providerTemplate
+    }
+    elseif ($providerKey -eq 'Automatic') {
+        '(automatic OS / ISP DoH upgrade; clears custom template)'
+    }
+    else {
+        '(disables browser Secure DNS; clears custom template)'
+    }
+
+    $wasUpdating = $script:Updating
+    $script:Updating = $true
+    try {
+        if ($script:Ui.BrowserDnsCustomUrlBox.Text -ne $displayUrl) {
+            $script:Ui.BrowserDnsCustomUrlBox.Text = $displayUrl
+        }
+        $script:Ui.BrowserDnsCustomUrlBox.BackColor = if ($canEditDns -and $isCustom) {
+            [System.Drawing.Color]::White
+        }
+        else {
+            [System.Drawing.Color]::FromArgb(241, 245, 249)
+        }
+    }
+    finally {
+        $script:Updating = $wasUpdating
+    }
+}
+
 function New-GuiBrowserDebloatPanel {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
@@ -1456,7 +1508,7 @@ function New-GuiBrowserDebloatPanel {
     $panel.Name = 'BrowserDebloatGroup'
     $panel.Dock = 'Fill'
     $panel.BackColor = [System.Drawing.Color]::White
-    $panel.Padding = [System.Windows.Forms.Padding]::new(14, 10, 14, 10)
+    $panel.Padding = [System.Windows.Forms.Padding]::new(14, 8, 14, 8)
 
     $edgeInstalled = $false
     foreach ($p in @(
@@ -1475,11 +1527,12 @@ function New-GuiBrowserDebloatPanel {
     $outer = [System.Windows.Forms.TableLayoutPanel]::new()
     $outer.Dock = 'Fill'
     $outer.ColumnCount = 1
-    $outer.RowCount = 3
+    $outer.RowCount = 4
     [void]$outer.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    [void]$outer.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 28))
+    [void]$outer.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 26))
     [void]$outer.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    [void]$outer.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 42))
+    [void]$outer.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 76))
+    [void]$outer.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 38))
     $panel.Controls.Add($outer)
 
     # Top mode bar: Apply vs Restore
@@ -1488,7 +1541,7 @@ function New-GuiBrowserDebloatPanel {
     $modeRow.Dock = 'Fill'
     $modeRow.FlowDirection = 'LeftToRight'
     $modeRow.WrapContents = $false
-    $modeRow.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 4)
+    $modeRow.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 2)
     $outer.Controls.Add($modeRow, 0, 0)
 
     $applyRadio = [System.Windows.Forms.RadioButton]::new()
@@ -1499,7 +1552,7 @@ function New-GuiBrowserDebloatPanel {
     $applyRadio.AutoSize = $true
     $applyRadio.Font = [System.Drawing.Font]::new('Segoe UI', 8.75, [System.Drawing.FontStyle]::Bold)
     $applyRadio.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
-    $applyRadio.Margin = [System.Windows.Forms.Padding]::new(0, 2, 24, 0)
+    $applyRadio.Margin = [System.Windows.Forms.Padding]::new(0, 1, 24, 0)
     $applyRadio.Add_CheckedChanged({ Update-GuiPreview })
     $modeRow.Controls.Add($applyRadio)
     $script:Ui.BrowserApplyRadio = $applyRadio
@@ -1512,7 +1565,7 @@ function New-GuiBrowserDebloatPanel {
     $restoreRadio.AutoSize = $true
     $restoreRadio.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
     $restoreRadio.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
-    $restoreRadio.Margin = [System.Windows.Forms.Padding]::new(0, 2, 0, 0)
+    $restoreRadio.Margin = [System.Windows.Forms.Padding]::new(0, 1, 0, 0)
     $restoreRadio.Add_CheckedChanged({ Update-GuiPreview })
     $modeRow.Controls.Add($restoreRadio)
     $script:Ui.BrowserRestoreRadio = $restoreRadio
@@ -1534,14 +1587,14 @@ function New-GuiBrowserDebloatPanel {
     $edgeCard.Dock = 'Fill'
     $edgeCard.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
     $edgeCard.BorderStyle = 'FixedSingle'
-    $edgeCard.Padding = [System.Windows.Forms.Padding]::new(12, 8, 12, 8)
+    $edgeCard.Padding = [System.Windows.Forms.Padding]::new(12, 6, 12, 6)
     $edgeCard.Margin = [System.Windows.Forms.Padding]::new(0, 0, 8, 0)
     $edgeCard.ColumnCount = 1
     $edgeCard.RowCount = 6
     [void]$edgeCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    [void]$edgeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 28))
+    [void]$edgeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 26))
     for ($r = 0; $r -lt 5; $r++) {
-        [void]$edgeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 28))
+        [void]$edgeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 25))
     }
     $grid.Controls.Add($edgeCard, 0, 0)
 
@@ -1609,7 +1662,7 @@ function New-GuiBrowserDebloatPanel {
         $cb.Name = $spec.Key
         $cb.UseMnemonic = $false
         $cb.Text = $spec.Text
-        $cb.Checked = $true
+        $cb.Checked = $false
         $cb.AutoSize = $true
         $cb.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
         $cb.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
@@ -1624,14 +1677,14 @@ function New-GuiBrowserDebloatPanel {
     $chromeCard.Dock = 'Fill'
     $chromeCard.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
     $chromeCard.BorderStyle = 'FixedSingle'
-    $chromeCard.Padding = [System.Windows.Forms.Padding]::new(12, 8, 12, 8)
+    $chromeCard.Padding = [System.Windows.Forms.Padding]::new(12, 6, 12, 6)
     $chromeCard.Margin = [System.Windows.Forms.Padding]::new(8, 0, 0, 0)
     $chromeCard.ColumnCount = 1
     $chromeCard.RowCount = 6
     [void]$chromeCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    [void]$chromeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 28))
+    [void]$chromeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 26))
     for ($r = 0; $r -lt 4; $r++) {
-        [void]$chromeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 28))
+        [void]$chromeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 25))
     }
     [void]$chromeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
     $grid.Controls.Add($chromeCard, 1, 0)
@@ -1699,7 +1752,7 @@ function New-GuiBrowserDebloatPanel {
         $cb.Name = $spec.Key
         $cb.UseMnemonic = $false
         $cb.Text = $spec.Text
-        $cb.Checked = $true
+        $cb.Checked = $false
         $cb.AutoSize = $true
         $cb.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
         $cb.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
@@ -1708,14 +1761,145 @@ function New-GuiBrowserDebloatPanel {
         $script:Ui[$spec.Key] = $cb
     }
 
+    # --- Secure DNS (DNS-over-HTTPS) card ---
+    $dnsCard = [System.Windows.Forms.TableLayoutPanel]::new()
+    $dnsCard.Name = 'BrowserDnsCard'
+    $dnsCard.Dock = 'Fill'
+    $dnsCard.BackColor = [System.Drawing.Color]::FromArgb(248, 250, 252)
+    $dnsCard.BorderStyle = 'FixedSingle'
+    $dnsCard.Padding = [System.Windows.Forms.Padding]::new(12, 6, 12, 6)
+    $dnsCard.Margin = [System.Windows.Forms.Padding]::new(0, 0, 0, 6)
+    $dnsCard.ColumnCount = 1
+    $dnsCard.RowCount = 2
+    [void]$dnsCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$dnsCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 24))
+    [void]$dnsCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 30))
+    $outer.Controls.Add($dnsCard, 0, 2)
+
+    $dnsHeader = [System.Windows.Forms.TableLayoutPanel]::new()
+    $dnsHeader.Dock = 'Fill'
+    $dnsHeader.ColumnCount = 3
+    $dnsHeader.RowCount = 1
+    $dnsHeader.Margin = [System.Windows.Forms.Padding]::new(0)
+    [void]$dnsHeader.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$dnsHeader.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$dnsHeader.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$dnsHeader.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $dnsCard.Controls.Add($dnsHeader, 0, 0)
+
+    $dnsTitle = [System.Windows.Forms.Label]::new()
+    $dnsTitle.Name = 'BrowserDnsTitle'
+    $dnsTitle.UseMnemonic = $false
+    $dnsTitle.Text = 'Secure DNS (DNS-over-HTTPS)  -  optional per-browser policy'
+    $dnsTitle.Font = [System.Drawing.Font]::new('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+    $dnsTitle.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $dnsTitle.Dock = 'Fill'
+    $dnsTitle.TextAlign = 'MiddleLeft'
+    $dnsHeader.Controls.Add($dnsTitle, 0, 0)
+
+    $dnsEdgeBox = [System.Windows.Forms.CheckBox]::new()
+    $dnsEdgeBox.Name = 'BrowserDnsEdgeBox'
+    $dnsEdgeBox.UseMnemonic = $false
+    $dnsEdgeBox.Text = 'Microsoft Edge'
+    $dnsEdgeBox.Checked = $false
+    $dnsEdgeBox.AutoSize = $true
+    $dnsEdgeBox.Anchor = [System.Windows.Forms.AnchorStyles]'Right'
+    $dnsEdgeBox.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $dnsEdgeBox.Margin = [System.Windows.Forms.Padding]::new(8, 1, 14, 0)
+    $dnsEdgeBox.Add_CheckedChanged({ Update-GuiPreview })
+    $dnsHeader.Controls.Add($dnsEdgeBox, 1, 0)
+    $script:Ui.BrowserDnsEdgeBox = $dnsEdgeBox
+
+    $dnsChromeBox = [System.Windows.Forms.CheckBox]::new()
+    $dnsChromeBox.Name = 'BrowserDnsChromeBox'
+    $dnsChromeBox.UseMnemonic = $false
+    $dnsChromeBox.Text = 'Google Chrome'
+    $dnsChromeBox.Checked = $false
+    $dnsChromeBox.AutoSize = $true
+    $dnsChromeBox.Anchor = [System.Windows.Forms.AnchorStyles]'Right'
+    $dnsChromeBox.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $dnsChromeBox.Margin = [System.Windows.Forms.Padding]::new(0, 1, 0, 0)
+    $dnsChromeBox.Add_CheckedChanged({ Update-GuiPreview })
+    $dnsHeader.Controls.Add($dnsChromeBox, 2, 0)
+    $script:Ui.BrowserDnsChromeBox = $dnsChromeBox
+
+    $dnsRow = [System.Windows.Forms.TableLayoutPanel]::new()
+    $dnsRow.Dock = 'Fill'
+    $dnsRow.ColumnCount = 4
+    $dnsRow.RowCount = 1
+    $dnsRow.Margin = [System.Windows.Forms.Padding]::new(0, 2, 0, 0)
+    [void]$dnsRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$dnsRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Absolute, 260))
+    [void]$dnsRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$dnsRow.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$dnsRow.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $dnsCard.Controls.Add($dnsRow, 0, 1)
+
+    $dnsProviderLbl = [System.Windows.Forms.Label]::new()
+    $dnsProviderLbl.Name = 'BrowserDnsProviderLabel'
+    $dnsProviderLbl.Text = 'Provider:'
+    $dnsProviderLbl.AutoSize = $true
+    $dnsProviderLbl.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $dnsProviderLbl.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
+    $dnsProviderLbl.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+    $dnsProviderLbl.Margin = [System.Windows.Forms.Padding]::new(0, 0, 6, 0)
+    $dnsRow.Controls.Add($dnsProviderLbl, 0, 0)
+
+    $dnsProviderBox = [System.Windows.Forms.ComboBox]::new()
+    $dnsProviderBox.Name = 'BrowserDnsProviderBox'
+    $dnsProviderBox.DropDownStyle = 'DropDownList'
+    $dnsProviderBox.DisplayMember = 'Label'
+    $dnsProviderBox.Dock = 'Fill'
+    $dnsProviderBox.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
+    $dnsProviderBox.Margin = [System.Windows.Forms.Padding]::new(0, 2, 10, 0)
+    foreach ($entry in (Get-GuiBrowserDnsCatalog)) {
+        [void]$dnsProviderBox.Items.Add($entry)
+    }
+    if ($dnsProviderBox.Items.Count -gt 0) { $dnsProviderBox.SelectedIndex = 0 }
+    $dnsProviderBox.Add_SelectedIndexChanged({
+            if ($script:Updating) { return }
+            Update-GuiPreview
+        })
+    $dnsRow.Controls.Add($dnsProviderBox, 1, 0)
+    $script:Ui.BrowserDnsProviderBox = $dnsProviderBox
+
+    $dnsUrlLbl = [System.Windows.Forms.Label]::new()
+    $dnsUrlLbl.Name = 'BrowserDnsUrlLabel'
+    $dnsUrlLbl.Text = 'DoH URL:'
+    $dnsUrlLbl.AutoSize = $true
+    $dnsUrlLbl.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $dnsUrlLbl.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
+    $dnsUrlLbl.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+    $dnsUrlLbl.Margin = [System.Windows.Forms.Padding]::new(0, 0, 6, 0)
+    $dnsRow.Controls.Add($dnsUrlLbl, 2, 0)
+
+    $script:Ui.BrowserDnsCustomUrlDraft = ''
+    $dnsUrlBox = [System.Windows.Forms.TextBox]::new()
+    $dnsUrlBox.Name = 'BrowserDnsCustomUrlBox'
+    $dnsUrlBox.Dock = 'Fill'
+    $dnsUrlBox.BorderStyle = 'FixedSingle'
+    $dnsUrlBox.Font = [System.Drawing.Font]::new('Consolas', 8.75)
+    $dnsUrlBox.PlaceholderText = 'https://dns.nextdns.io/your-id'
+    $dnsUrlBox.Margin = [System.Windows.Forms.Padding]::new(0, 2, 0, 0)
+    $dnsUrlBox.Add_TextChanged({
+            if ($script:Updating) { return }
+            $sel = $script:Ui.BrowserDnsProviderBox.SelectedItem
+            if ($sel -and $sel.Key -eq 'Custom') {
+                $script:Ui.BrowserDnsCustomUrlDraft = $script:Ui.BrowserDnsCustomUrlBox.Text
+                Update-GuiPreview
+            }
+        })
+    $dnsRow.Controls.Add($dnsUrlBox, 3, 0)
+    $script:Ui.BrowserDnsCustomUrlBox = $dnsUrlBox
+
     # Bottom blue tip banner spanning full width
     $infoCard = [System.Windows.Forms.Panel]::new()
     $infoCard.Name = 'BrowserInfoCard'
     $infoCard.Dock = 'Fill'
     $infoCard.BackColor = [System.Drawing.Color]::FromArgb(239, 246, 255)
     $infoCard.BorderStyle = 'FixedSingle'
-    $infoCard.Padding = [System.Windows.Forms.Padding]::new(10, 6, 10, 6)
-    $outer.Controls.Add($infoCard, 0, 2)
+    $infoCard.Padding = [System.Windows.Forms.Padding]::new(10, 5, 10, 5)
+    $outer.Controls.Add($infoCard, 0, 3)
 
     $infoLbl = [System.Windows.Forms.Label]::new()
     $infoLbl.Name = 'BrowserInfoHint'
@@ -1723,8 +1907,10 @@ function New-GuiBrowserDebloatPanel {
     $infoLbl.Dock = 'Fill'
     $infoLbl.Font = [System.Drawing.Font]::new('Segoe UI', 8.25)
     $infoLbl.ForeColor = [System.Drawing.Color]::FromArgb(30, 58, 138)
-    $infoLbl.Text = "Uses official per-user HKCU browser policies (no Administrator rights required; never touches bookmarks, passwords, or extensions). Restart Edge/Chrome or open edge://policy and chrome://policy -> Reload policies to apply. 100% reversible via Restore."
+    $infoLbl.Text = "Uses official per-user HKCU policies (no Admin required; never touches bookmarks, passwords, or extensions). Supports optional Secure DNS (DoH) via Cloudflare, Google, Quad9, AdGuard, NextDNS, OpenDNS, or custom URL. Restart Edge/Chrome or reload edge://policy & chrome://policy."
     $infoCard.Controls.Add($infoLbl)
+
+    Update-GuiBrowserDnsControls
 
     return $panel
 }

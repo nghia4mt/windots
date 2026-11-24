@@ -69,12 +69,13 @@ function Copy-Tree {
 
     if (-not (Test-PathExists $Source)) { return }
 
-    New-Item -ItemType Directory -Path $Target -Force | Out-Null
-
     $files = @(Get-ChildItem -LiteralPath $Source -File -Recurse)
     if ($Exclude) {
         $files = @($files | Where-Object { $_.Name -notmatch $Exclude })
     }
+    if ($files.Count -eq 0) { return }
+
+    New-Item -ItemType Directory -Path $Target -Force | Out-Null
 
     foreach ($file in $files) {
         $relative = $file.FullName.Substring($Source.Length).TrimStart('\')

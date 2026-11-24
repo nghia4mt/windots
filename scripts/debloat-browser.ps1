@@ -36,6 +36,11 @@ param(
     [switch] $ChromeAdsAndPrivacySandbox,
     [switch] $ChromeTelemetryAndReporting,
     [switch] $ChromeBackgroundAndBloat,
+    [switch] $EdgeDns,
+    [switch] $ChromeDns,
+    [ValidateSet('Cloudflare', 'CloudflareSecurity', 'CloudflareFamily', 'Google', 'Quad9', 'AdGuard', 'AdGuardFamily', 'NextDNS', 'OpenDNS', 'Automatic', 'Off', 'Custom')]
+    [string] $DnsProvider = 'Cloudflare',
+    [string] $DnsCustomUrl = '',
     [switch] $DryRun
 )
 
@@ -47,6 +52,76 @@ $ErrorActionPreference = 'Stop'
 $script:EdgePolicyPath   = 'HKCU:\SOFTWARE\Policies\Microsoft\Edge'
 $script:ChromePolicyPath = 'HKCU:\SOFTWARE\Policies\Google\Chrome'
 
+function Get-BrowserDnsProviderCatalog {
+    return [ordered]@{
+        Cloudflare         = @{ Label = 'Cloudflare (1.1.1.1)'; Mode = 'secure'; Template = 'https://cloudflare-dns.com/dns-query' }
+        CloudflareSecurity = @{ Label = 'Cloudflare Security (1.1.1.2 - malware)'; Mode = 'secure'; Template = 'https://security.cloudflare-dns.com/dns-query' }
+        CloudflareFamily   = @{ Label = 'Cloudflare Family (1.1.1.3 - family)'; Mode = 'secure'; Template = 'https://family.cloudflare-dns.com/dns-query' }
+        Google             = @{ Label = 'Google Public DNS (8.8.8.8)'; Mode = 'secure'; Template = 'https://dns.google/dns-query' }
+        Quad9              = @{ Label = 'Quad9 (9.9.9.9 - security)'; Mode = 'secure'; Template = 'https://dns.quad9.net/dns-query' }
+        AdGuard            = @{ Label = 'AdGuard DNS (Ad-blocking)'; Mode = 'secure'; Template = 'https://dns.adguard-dns.com/dns-query' }
+        AdGuardFamily      = @{ Label = 'AdGuard Family (Ads & family)'; Mode = 'secure'; Template = 'https://family.adguard-dns.com/dns-query' }
+        NextDNS            = @{ Label = 'NextDNS (Public)'; Mode = 'secure'; Template = 'https://chromium.dns.nextdns.io' }
+        OpenDNS            = @{ Label = 'OpenDNS (Cisco)'; Mode = 'secure'; Template = 'https://doh.opendns.com/dns-query' }
+        Automatic          = @{ Label = 'Automatic (OS / ISP DoH)'; Mode = 'automatic'; Template = '' }
+        Off                = @{ Label = 'Disable Secure DNS (Off)'; Mode = 'off'; Template = '' }
+        Custom             = @{ Label = 'Custom DoH URL'; Mode = 'secure'; Template = '' }
+    }
+}
+
+function Test-BrowserDnsTemplateUrl {
+    param([string] $Url)
+
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $false }
+    $trimmed = $Url.Trim()
+    if ($trimmed -match '[\r\n"`<>]') { return $false }
+
+    $tokens = @($trimmed -split '\s+' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($tokens.Count -eq 0) { return $false }
+
+    foreach ($token in $tokens) {
+        if (-not $token.StartsWith('https://', [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $false
+        }
+        $probe = $token -replace '\{\?dns\}$', ''
+        if ($probe -match '[\{\}]') { return $false }
+        $uri = $null
+        if (-not [System.Uri]::TryCreate($probe, [System.UriKind]::Absolute, [ref]$uri)) {
+            return $false
+        }
+        if ($uri.Scheme -ne 'https' -or [string]::IsNullOrWhiteSpace($uri.Host)) {
+            return $false
+        }
+    }
+    return $true
+}
+
+function Resolve-BrowserDnsPolicyConfig {
+    param(
+        [Parameter(Mandatory)][string] $Provider,
+        [string] $CustomUrl = ''
+    )
+
+    $catalog = Get-BrowserDnsProviderCatalog
+    if (-not $catalog.Contains($Provider)) {
+        throw "Unknown DNS provider '$Provider'."
+    }
+    $spec = $catalog[$Provider]
+    $template = [string]$spec.Template
+    if ($Provider -eq 'Custom') {
+        $template = if ($null -ne $CustomUrl) { ($CustomUrl.Trim() -replace '\s+', ' ') } else { '' }
+        if (-not (Test-BrowserDnsTemplateUrl -Url $template)) {
+            throw "Invalid -DnsCustomUrl '$CustomUrl'. Provide a valid HTTPS DNS-over-HTTPS URI template (e.g. https://dns.nextdns.io/your-id)."
+        }
+    }
+    return [pscustomobject]@{
+        Provider = $Provider
+        Label    = [string]$spec.Label
+        Mode     = [string]$spec.Mode
+        Template = $template
+    }
+}
+
 function Get-BrowserDebloatPolicyPlan {
     param(
         [switch] $EdgeAI,
@@ -57,23 +132,39 @@ function Get-BrowserDebloatPolicyPlan {
         [switch] $ChromeAIFlag,
         [switch] $ChromeAdsFlag,
         [switch] $ChromeTelemetryFlag,
-        [switch] $ChromeBackgroundFlag
+        [switch] $ChromeBackgroundFlag,
+        [switch] $EdgeDnsFlag,
+        [switch] $ChromeDnsFlag,
+        [string] $DnsProviderName = 'Cloudflare',
+        [string] $DnsCustomTemplate = '',
+        [switch] $ForRestore
     )
 
     $entries = [System.Collections.Generic.List[pscustomobject]]::new()
     $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
     $add = {
-        param([string] $Browser, [string] $Group, [string] $Path, [string] $Name, [int] $Value, [string] $Label)
+        param(
+            [string] $Browser,
+            [string] $Group,
+            [string] $Path,
+            [string] $Name,
+            [object] $Value,
+            [string] $Label,
+            [string] $Type = 'DWord',
+            [bool] $RemoveOnApply = $false
+        )
         $key = "$Path|$Name"
         if (-not $seen.Add($key)) { return }
         $entries.Add([pscustomobject]@{
-            Browser = $Browser
-            Group   = $Group
-            Path    = $Path
-            Name    = $Name
-            Value   = $Value
-            Label   = $Label
+            Browser       = $Browser
+            Group         = $Group
+            Path          = $Path
+            Name          = $Name
+            Value         = $Value
+            Type          = $Type
+            RemoveOnApply = $RemoveOnApply
+            Label         = $Label
         })
     }
 
@@ -161,11 +252,36 @@ function Get-BrowserDebloatPolicyPlan {
         & $add 'Chrome' 'Background & Nags' $script:ChromePolicyPath 'LensOverlaySettings' 1 'Disable Google Lens overlay bloat'
     }
 
+    if ($EdgeDnsFlag -or $ChromeDnsFlag) {
+        $dnsTargets = [System.Collections.Generic.List[hashtable]]::new()
+        if ($EdgeDnsFlag) { $dnsTargets.Add(@{ Browser = 'Edge'; Path = $script:EdgePolicyPath }) }
+        if ($ChromeDnsFlag) { $dnsTargets.Add(@{ Browser = 'Chrome'; Path = $script:ChromePolicyPath }) }
+
+        if ($ForRestore) {
+            foreach ($target in $dnsTargets) {
+                & $add $target.Browser 'Secure DNS (DoH)' $target.Path 'DnsOverHttpsMode' '' 'Restore default Secure DNS mode' 'String' $false
+                & $add $target.Browser 'Secure DNS (DoH)' $target.Path 'DnsOverHttpsTemplates' '' 'Restore default Secure DNS server template' 'String' $false
+            }
+        }
+        else {
+            $dnsConfig = Resolve-BrowserDnsPolicyConfig -Provider $DnsProviderName -CustomUrl $DnsCustomTemplate
+            foreach ($target in $dnsTargets) {
+                & $add $target.Browser 'Secure DNS (DoH)' $target.Path 'DnsOverHttpsMode' $dnsConfig.Mode "Set Secure DNS mode to '$($dnsConfig.Mode)' ($($dnsConfig.Label))" 'String' $false
+                if (-not [string]::IsNullOrWhiteSpace($dnsConfig.Template)) {
+                    & $add $target.Browser 'Secure DNS (DoH)' $target.Path 'DnsOverHttpsTemplates' $dnsConfig.Template "Set Secure DNS server template ($($dnsConfig.Label))" 'String' $false
+                }
+                else {
+                    & $add $target.Browser 'Secure DNS (DoH)' $target.Path 'DnsOverHttpsTemplates' '' "Clear custom Secure DNS template for '$($dnsConfig.Mode)' mode" 'String' $true
+                }
+            }
+        }
+    }
+
     return $entries.ToArray()
 }
 
 function Show-BrowserDebloatStatus {
-    Write-Step 'Inspecting Microsoft Edge & Google Chrome debloat policies (HKCU)'
+    Write-Step 'Inspecting Microsoft Edge & Google Chrome debloat & Secure DNS policies (HKCU)'
     $all = @(Get-BrowserDebloatPolicyPlan -EdgeAI -EdgeShopping -EdgeNewTab -EdgeTelemetry -EdgeBackground `
             -ChromeAIFlag -ChromeAdsFlag -ChromeTelemetryFlag -ChromeBackgroundFlag)
 
@@ -179,13 +295,29 @@ function Show-BrowserDebloatStatus {
                 $active++
             }
         }
-        Write-Info ("{0,-8}: {1} / {2} debloat policy(ies) active ({3})" -f $browser, $active, $browserEntries.Count, $path)
+        $dnsMode = if ($key) { $key.GetValue('DnsOverHttpsMode', $null) } else { $null }
+        $dnsTpl  = if ($key) { $key.GetValue('DnsOverHttpsTemplates', $null) } else { $null }
+        $dnsSummary = if ([string]::IsNullOrWhiteSpace([string]$dnsMode)) {
+            'default (unmanaged)'
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace([string]$dnsTpl)) {
+            "$dnsMode ($dnsTpl)"
+        }
+        else {
+            [string]$dnsMode
+        }
+        Write-Info ("{0,-8}: {1} / {2} debloat policy(ies) active | DNS: {3} ({4})" -f $browser, $active, $browserEntries.Count, $dnsSummary, $path)
     }
     Write-Ok 'Browser policy status check complete'
 }
 
 function Set-BrowserPolicyEntry {
     param([Parameter(Mandatory)][pscustomobject] $Entry)
+
+    if ($Entry.RemoveOnApply) {
+        Remove-BrowserPolicyEntry -Entry $Entry
+        return
+    }
 
     if ($DryRun) {
         Write-Info "[dry-run] would set [$($Entry.Browser)] $($Entry.Path)\$($Entry.Name) = $($Entry.Value) ($($Entry.Label))"
@@ -195,7 +327,8 @@ function Set-BrowserPolicyEntry {
     if (-not (Test-Path -LiteralPath $Entry.Path)) {
         New-Item -Path $Entry.Path -Force | Out-Null
     }
-    Set-ItemProperty -LiteralPath $Entry.Path -Name $Entry.Name -Value $Entry.Value -Type DWord -ErrorAction Stop
+    $valueType = if ($Entry.PSObject.Properties['Type'] -and -not [string]::IsNullOrWhiteSpace([string]$Entry.Type)) { [string]$Entry.Type } else { 'DWord' }
+    Set-ItemProperty -LiteralPath $Entry.Path -Name $Entry.Name -Value $Entry.Value -Type $valueType -ErrorAction Stop
     Write-Ok "[$($Entry.Browser)] $($Entry.Name) = $($Entry.Value) ($($Entry.Label))"
 }
 
@@ -247,6 +380,26 @@ $useChromeAds        = [bool]$ChromeAdsAndPrivacySandbox -or [bool]$AllChrome
 $useChromeTelemetry  = [bool]$ChromeTelemetryAndReporting -or [bool]$AllChrome
 $useChromeBackground = [bool]$ChromeBackgroundAndBloat -or [bool]$AllChrome
 
+$effectiveDnsProvider = $DnsProvider
+if ($PSBoundParameters.ContainsKey('DnsCustomUrl') -and -not $PSBoundParameters.ContainsKey('DnsProvider')) {
+    $effectiveDnsProvider = 'Custom'
+}
+$dnsOptionPassed = $PSBoundParameters.ContainsKey('DnsProvider') -or $PSBoundParameters.ContainsKey('DnsCustomUrl')
+$useEdgeDns   = [bool]$EdgeDns
+$useChromeDns = [bool]$ChromeDns
+if ($dnsOptionPassed -and (-not $useEdgeDns) -and (-not $useChromeDns)) {
+    $anyEdge   = $useEdgeAI -or $useEdgeShopping -or $useEdgeNewTab -or $useEdgeTelemetry -or $useEdgeBackground
+    $anyChrome = $useChromeAI -or $useChromeAds -or $useChromeTelemetry -or $useChromeBackground
+    if ($anyEdge -or $anyChrome) {
+        $useEdgeDns   = $anyEdge
+        $useChromeDns = $anyChrome
+    }
+    else {
+        $useEdgeDns   = $true
+        $useChromeDns = $true
+    }
+}
+
 $plan = @(Get-BrowserDebloatPolicyPlan `
         -EdgeAI:$useEdgeAI `
         -EdgeShopping:$useEdgeShopping `
@@ -256,7 +409,12 @@ $plan = @(Get-BrowserDebloatPolicyPlan `
         -ChromeAIFlag:$useChromeAI `
         -ChromeAdsFlag:$useChromeAds `
         -ChromeTelemetryFlag:$useChromeTelemetry `
-        -ChromeBackgroundFlag:$useChromeBackground)
+        -ChromeBackgroundFlag:$useChromeBackground `
+        -EdgeDnsFlag:$useEdgeDns `
+        -ChromeDnsFlag:$useChromeDns `
+        -DnsProviderName $effectiveDnsProvider `
+        -DnsCustomTemplate $DnsCustomUrl `
+        -ForRestore:($Action -eq 'Restore'))
 
 if ($plan.Count -eq 0) {
     Write-Warn 'No Edge or Chrome debloat categories selected; nothing to apply.'
