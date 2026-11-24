@@ -1,23 +1,35 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    Disable or restore Windows 11 UI animations and optional transparency effects (per-user HKCU).
+    Apply or restore Windows 11 animation, visual, Explorer, and privacy tweaks (per-user HKCU + optional Admin policies).
 .PARAMETER Action
-    DisableAnimations (default): turn off all Windows UI animations for maximum responsiveness.
-    RestoreAnimations: restore standard Windows default animations.
-    Status: read-only report of current animation and transparency settings.
+    Apply: apply only the selected switches (-DisableAnimations, -DisableTransparency, -DisableRecentFiles, -DisableTelemetryAds, -ClassicContextMenu, -DevExplorer).
+    Restore: restore Windows defaults for only the selected switches.
+    DisableAnimations (default, legacy alias): equivalent to -Action Apply -DisableAnimations.
+    RestoreAnimations (legacy alias): equivalent to -Action Restore -DisableAnimations.
+    Status: read-only report of current animation, Explorer, and privacy settings.
+.PARAMETER DisableAnimations
+    With -Action Apply: turn off all Windows UI animations for maximum responsiveness.
+    With -Action Restore: restore standard Windows default animations.
 .PARAMETER DisableTransparency
-    When paired with DisableAnimations, also disables Acrylic/Mica transparency.
-    When paired with RestoreAnimations, re-enables transparency.
+    With -Action Apply: disable Acrylic/Mica transparency.
+    With -Action Restore: re-enable transparency.
 .PARAMETER DisableRecentFiles
-    When paired with DisableAnimations, disables all Windows Recent files, Quick Access history,
-    Start/Jump Lists tracking, and clears existing Recent shortcut/Jump List entries.
-    When paired with RestoreAnimations, re-enables Recent files and Jump Lists tracking.
+    With -Action Apply: disable all Windows Recent files, Quick Access history,
+    Start/Jump Lists tracking, and clear existing Recent shortcut/Jump List entries.
+    With -Action Restore: re-enable Recent files and Jump Lists tracking.
 .PARAMETER DisableTelemetryAds
-    When paired with DisableAnimations, disables Windows Advertising ID, Start/Settings/Explorer/Lock Screen
+    With -Action Apply: disable Windows Advertising ID, Start/Settings/Explorer/Lock Screen
     ads and suggestions, tailored diagnostic experiences, feedback prompts, and (when elevated) machine-wide
     telemetry policies plus DiagTrack/dmwappushservice services.
-    When paired with RestoreAnimations, restores those settings.
+    With -Action Restore: restore those settings.
+.PARAMETER ClassicContextMenu
+    With -Action Apply: restore the classic Windows 10 right-click context menu on Windows 11.
+    With -Action Restore: revert to the default Windows 11 context menu.
+.PARAMETER DevExplorer
+    With -Action Apply: configure File Explorer for developers (show file extensions,
+    show hidden files, and open Explorer directly to This PC instead of Home).
+    With -Action Restore: restore default Explorer visibility settings.
 .PARAMETER RestartExplorer
     Restart explorer.exe after applying changes so taskbar and shell visuals refresh immediately.
 .PARAMETER DryRun
@@ -26,11 +38,14 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('DisableAnimations', 'RestoreAnimations', 'Status')]
+    [ValidateSet('Apply', 'Restore', 'DisableAnimations', 'RestoreAnimations', 'Status')]
     [string] $Action = 'DisableAnimations',
+    [switch] $DisableAnimations,
     [switch] $DisableTransparency,
     [switch] $DisableRecentFiles,
     [switch] $DisableTelemetryAds,
+    [switch] $ClassicContextMenu,
+    [switch] $DevExplorer,
     [switch] $RestartExplorer,
     [switch] $DryRun
 )
@@ -42,83 +57,88 @@ $ErrorActionPreference = 'Stop'
 
 function Get-AnimationSettingPlan {
     param(
-        [ValidateSet('DisableAnimations', 'RestoreAnimations')]
+        [ValidateSet('Apply', 'Restore', 'DisableAnimations', 'RestoreAnimations')]
         [string] $Mode,
+        [switch] $IncludeAnimations,
         [switch] $IncludeTransparency,
         [switch] $IncludeRecentFiles,
-        [switch] $IncludeTelemetryAds
+        [switch] $IncludeTelemetryAds,
+        [switch] $IncludeDevExplorer
     )
 
-    $disable = ($Mode -eq 'DisableAnimations')
+    $disable = ($Mode -in @('Apply', 'DisableAnimations'))
+    $addAnimations = [bool]$IncludeAnimations -or ($Mode -in @('DisableAnimations', 'RestoreAnimations'))
 
     $entries = [System.Collections.Generic.List[pscustomobject]]::new()
-    $entries.Add([pscustomobject]@{
-        Label = 'Window minimize/maximize animations'
-        Path  = 'HKCU:\Control Panel\Desktop\WindowMetrics'
-        Name  = 'MinAnimate'
-        Type  = 'String'
-        Value = if ($disable) { '0' } else { '1' }
-    })
-    $entries.Add([pscustomobject]@{
-        Label = 'UI effects bitmask (menus, tooltips, combo boxes, smooth scroll)'
-        Path  = 'HKCU:\Control Panel\Desktop'
-        Name  = 'UserPreferencesMask'
-        Type  = 'Binary'
-        Value = if ($disable) {
-            [byte[]](0x90, 0x12, 0x03, 0x80, 0x10, 0x00, 0x00, 0x00)
-        } else {
-            [byte[]](0x9E, 0x3E, 0x07, 0x80, 0x12, 0x00, 0x00, 0x00)
-        }
-    })
-    $entries.Add([pscustomobject]@{
-        Label = 'Menu show delay (ms)'
-        Path  = 'HKCU:\Control Panel\Desktop'
-        Name  = 'MenuShowDelay'
-        Type  = 'String'
-        Value = if ($disable) { '0' } else { '400' }
-    })
-    $entries.Add([pscustomobject]@{
-        Label = 'Visual effects profile (Custom vs Windows default)'
-        Path  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'
-        Name  = 'VisualFXSetting'
-        Type  = 'DWord'
-        Value = if ($disable) { 3 } else { 0 }
-    })
-    $entries.Add([pscustomobject]@{
-        Label = 'Taskbar animations'
-        Path  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-        Name  = 'TaskbarAnimations'
-        Type  = 'DWord'
-        Value = if ($disable) { 0 } else { 1 }
-    })
-    $entries.Add([pscustomobject]@{
-        Label = 'Translucent selection rectangle'
-        Path  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-        Name  = 'ListviewAlphaSelect'
-        Type  = 'DWord'
-        Value = if ($disable) { 0 } else { 1 }
-    })
-    $entries.Add([pscustomobject]@{
-        Label = 'Desktop icon label drop shadows'
-        Path  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-        Name  = 'ListviewShadow'
-        Type  = 'DWord'
-        Value = if ($disable) { 0 } else { 1 }
-    })
-    $entries.Add([pscustomobject]@{
-        Label = 'DWM Aero Peek'
-        Path  = 'HKCU:\Software\Microsoft\Windows\DWM'
-        Name  = 'EnableAeroPeek'
-        Type  = 'DWord'
-        Value = if ($disable) { 0 } else { 1 }
-    })
-    $entries.Add([pscustomobject]@{
-        Label = 'DWM taskbar thumbnail cache animations'
-        Path  = 'HKCU:\Software\Microsoft\Windows\DWM'
-        Name  = 'AlwaysHibernateThumbnails'
-        Type  = 'DWord'
-        Value = if ($disable) { 0 } else { 1 }
-    })
+    if ($addAnimations) {
+        $entries.Add([pscustomobject]@{
+            Label = 'Window minimize/maximize animations'
+            Path  = 'HKCU:\Control Panel\Desktop\WindowMetrics'
+            Name  = 'MinAnimate'
+            Type  = 'String'
+            Value = if ($disable) { '0' } else { '1' }
+        })
+        $entries.Add([pscustomobject]@{
+            Label = 'UI effects bitmask (menus, tooltips, combo boxes, smooth scroll)'
+            Path  = 'HKCU:\Control Panel\Desktop'
+            Name  = 'UserPreferencesMask'
+            Type  = 'Binary'
+            Value = if ($disable) {
+                [byte[]](0x90, 0x12, 0x03, 0x80, 0x10, 0x00, 0x00, 0x00)
+            } else {
+                [byte[]](0x9E, 0x3E, 0x07, 0x80, 0x12, 0x00, 0x00, 0x00)
+            }
+        })
+        $entries.Add([pscustomobject]@{
+            Label = 'Menu show delay (ms)'
+            Path  = 'HKCU:\Control Panel\Desktop'
+            Name  = 'MenuShowDelay'
+            Type  = 'String'
+            Value = if ($disable) { '0' } else { '400' }
+        })
+        $entries.Add([pscustomobject]@{
+            Label = 'Visual effects profile (Custom vs Windows default)'
+            Path  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects'
+            Name  = 'VisualFXSetting'
+            Type  = 'DWord'
+            Value = if ($disable) { 3 } else { 0 }
+        })
+        $entries.Add([pscustomobject]@{
+            Label = 'Taskbar animations'
+            Path  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+            Name  = 'TaskbarAnimations'
+            Type  = 'DWord'
+            Value = if ($disable) { 0 } else { 1 }
+        })
+        $entries.Add([pscustomobject]@{
+            Label = 'Translucent selection rectangle'
+            Path  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+            Name  = 'ListviewAlphaSelect'
+            Type  = 'DWord'
+            Value = if ($disable) { 0 } else { 1 }
+        })
+        $entries.Add([pscustomobject]@{
+            Label = 'Desktop icon label drop shadows'
+            Path  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+            Name  = 'ListviewShadow'
+            Type  = 'DWord'
+            Value = if ($disable) { 0 } else { 1 }
+        })
+        $entries.Add([pscustomobject]@{
+            Label = 'DWM Aero Peek'
+            Path  = 'HKCU:\Software\Microsoft\Windows\DWM'
+            Name  = 'EnableAeroPeek'
+            Type  = 'DWord'
+            Value = if ($disable) { 0 } else { 1 }
+        })
+        $entries.Add([pscustomobject]@{
+            Label = 'DWM taskbar thumbnail cache animations'
+            Path  = 'HKCU:\Software\Microsoft\Windows\DWM'
+            Name  = 'AlwaysHibernateThumbnails'
+            Type  = 'DWord'
+            Value = if ($disable) { 0 } else { 1 }
+        })
+    }
 
     if ($IncludeTransparency) {
         $entries.Add([pscustomobject]@{
@@ -276,6 +296,31 @@ function Get-AnimationSettingPlan {
         })
     }
 
+    if ($IncludeDevExplorer) {
+        $advPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+        $entries.Add([pscustomobject]@{
+            Label = 'File Explorer: show known file extensions'
+            Path  = $advPath
+            Name  = 'HideFileExt'
+            Type  = 'DWord'
+            Value = if ($disable) { 0 } else { 1 }
+        })
+        $entries.Add([pscustomobject]@{
+            Label = 'File Explorer: show hidden files and folders'
+            Path  = $advPath
+            Name  = 'Hidden'
+            Type  = 'DWord'
+            Value = if ($disable) { 1 } else { 2 }
+        })
+        $entries.Add([pscustomobject]@{
+            Label = 'File Explorer: open directly to This PC'
+            Path  = $advPath
+            Name  = 'LaunchTo'
+            Type  = 'DWord'
+            Value = if ($disable) { 1 } else { 2 }
+        })
+    }
+
     return $entries.ToArray()
 }
 
@@ -300,6 +345,9 @@ function Show-AnimationStatus {
     $trackDocs = Get-RegistryValueSafe 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_TrackDocs'
     $adInfo = Get-RegistryValueSafe 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled'
     $tailored = Get-RegistryValueSafe 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled'
+    $classicMenu = Test-Path -LiteralPath 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
+    $hideExt = Get-RegistryValueSafe 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'HideFileExt'
+    $launchTo = Get-RegistryValueSafe 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'LaunchTo'
 
     Write-Info ("Window minimize/maximize animations (MinAnimate): {0}" -f ($(if ($minAnim -eq '0') { 'Disabled' } else { 'Enabled' })))
     Write-Info ("Taskbar animations (TaskbarAnimations):           {0}" -f ($(if ($taskbar -eq 0) { 'Disabled' } else { 'Enabled' })))
@@ -307,7 +355,42 @@ function Show-AnimationStatus {
     Write-Info ("Transparency effects (EnableTransparency):        {0}" -f ($(if ($transparency -eq 0) { 'Disabled' } else { 'Enabled' })))
     Write-Info ("Recent files & Jump Lists (ShowRecent/TrackDocs): {0}" -f ($(if ($showRecent -eq 0 -and $trackDocs -eq 0) { 'Disabled' } else { 'Enabled' })))
     Write-Info ("Windows trackers & ads (AdvertisingInfo/Privacy): {0}" -f ($(if ($adInfo -eq 0 -and $tailored -eq 0) { 'Disabled' } else { 'Enabled' })))
+    Write-Info ("Classic right-click menu (Win11 CLSID override):  {0}" -f ($(if ($classicMenu) { 'Enabled' } else { 'Windows 11 default' })))
+    Write-Info ("Dev Explorer (show extensions / open This PC):    {0}" -f ($(if ($hideExt -eq 0 -and $launchTo -eq 1) { 'Enabled' } else { 'Default' })))
     Write-Ok 'Status check complete'
+}
+
+function Set-ClassicContextMenu {
+    param([bool] $EnableClassic)
+
+    $clsidRoot = 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'
+    $inproc = Join-Path $clsidRoot 'InprocServer32'
+
+    Write-Step 'Windows 11 Classic Context Menu'
+    if ($EnableClassic) {
+        if ($DryRun) {
+            Write-Info "[dry-run] would create $inproc with empty default value (enable classic right-click menu)"
+            return
+        }
+        if (-not (Test-Path -LiteralPath $inproc)) {
+            New-Item -Path $inproc -Force | Out-Null
+        }
+        Set-ItemProperty -LiteralPath $inproc -Name '(default)' -Value '' -ErrorAction Stop
+        Write-Ok 'Classic right-click context menu enabled (restart Explorer to apply)'
+    }
+    else {
+        if ($DryRun) {
+            Write-Info "[dry-run] would remove $clsidRoot (restore Windows 11 default context menu)"
+            return
+        }
+        if (Test-Path -LiteralPath $clsidRoot) {
+            Remove-Item -LiteralPath $clsidRoot -Recurse -Force -ErrorAction Stop
+            Write-Ok 'Restored default Windows 11 context menu (restart Explorer to apply)'
+        }
+        else {
+            Write-Info 'Windows 11 default context menu is already active'
+        }
+    }
 }
 
 function Set-TelemetryServices {
@@ -473,22 +556,47 @@ if ($Action -eq 'Status') {
     exit 0
 }
 
-$modeLabel = if ($Action -eq 'DisableAnimations') { 'Disabling all Windows animations' } else { 'Restoring default Windows animations' }
+$isRestore = ($Action -in @('Restore', 'RestoreAnimations'))
+$includeAnimations = [bool]$DisableAnimations -or ($Action -in @('DisableAnimations', 'RestoreAnimations'))
+$hasAnyTweak = $includeAnimations -or $DisableTransparency -or $DisableRecentFiles -or $DisableTelemetryAds -or $ClassicContextMenu -or $DevExplorer -or $RestartExplorer
+if (-not $hasAnyTweak) {
+    Write-Warn 'No tweak options selected; nothing to apply.'
+    exit 0
+}
+
+$modeLabel = if ($isRestore) {
+    'Restoring selected Windows default settings'
+} elseif ($includeAnimations -and (-not ($DisableTransparency -or $DisableRecentFiles -or $DisableTelemetryAds -or $ClassicContextMenu -or $DevExplorer))) {
+    'Disabling all Windows animations'
+} else {
+    'Applying selected Windows tweaks'
+}
 if ($DryRun) { Write-Step "[dry-run] $modeLabel" } else { Write-Step $modeLabel }
 
-$plan = @(Get-AnimationSettingPlan -Mode $Action -IncludeTransparency:$DisableTransparency -IncludeRecentFiles:$DisableRecentFiles -IncludeTelemetryAds:$DisableTelemetryAds)
+$plan = @(Get-AnimationSettingPlan -Mode $Action `
+        -IncludeAnimations:$includeAnimations `
+        -IncludeTransparency:$DisableTransparency `
+        -IncludeRecentFiles:$DisableRecentFiles `
+        -IncludeTelemetryAds:$DisableTelemetryAds `
+        -IncludeDevExplorer:$DevExplorer)
 foreach ($entry in $plan) {
     Set-RegistrySetting -Entry $entry
 }
 
-Invoke-LiveAnimationBroadcast -EnableAnimations:($Action -eq 'RestoreAnimations')
+if ($includeAnimations) {
+    Invoke-LiveAnimationBroadcast -EnableAnimations:$isRestore
+}
 
-if ($DisableRecentFiles -and $Action -eq 'DisableAnimations') {
+if ($DisableRecentFiles -and (-not $isRestore)) {
     Clear-RecentFilesHistory
 }
 
 if ($DisableTelemetryAds) {
-    Set-TelemetryServices -DisableServices:($Action -eq 'DisableAnimations')
+    Set-TelemetryServices -DisableServices:(-not $isRestore)
+}
+
+if ($ClassicContextMenu) {
+    Set-ClassicContextMenu -EnableClassic:(-not $isRestore)
 }
 
 if ($RestartExplorer) {
@@ -502,7 +610,7 @@ if ($DryRun) {
 else {
     Write-Ok "$modeLabel completed ($($plan.Count) setting(s) updated)."
     if (-not $RestartExplorer) {
-        Write-Info 'Most animations update immediately; sign out or restart Explorer if any taskbar effect lingers.'
+        Write-Info 'Most tweaks update immediately; sign out or restart Explorer if any shell or taskbar visual lingers.'
     }
 }
 exit 0

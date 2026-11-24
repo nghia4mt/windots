@@ -74,6 +74,7 @@
     { "spec": "extras/scoop-completion", "label": "Scoop Completion", "category": "Utility", "default": true },
     { "spec": "nerd-fonts/JetBrainsMono-NF", "label": "JetBrainsMono Nerd Font", "category": "Font", "default": true },
     { "spec": "opencode-cli", "label": "OpenCode CLI", "category": "AI", "default": false },
-    { "spec": "opencode-desktop", "label": "OpenCode Desktop", "category": "AI", "default": false }
+    { "spec": "opencode-desktop", "label": "OpenCode Desktop", "category": "AI", "default": false },
+    { "spec": "winget:Microsoft.Edge", "label": "Microsoft Edge", "category": "Browser", "default": false }
   ]
 }
