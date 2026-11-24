@@ -26,16 +26,17 @@ pwsh -NoProfile -File .\windots-gui.ps1
 
 ---
 
-## 6 tính năng chính trên giao diện
+## 7 tính năng chính trên giao diện
 
 | Tab | Công dụng | Điểm nổi bật |
 |---|---|---|
-| **Install** | Cài app & khôi phục cấu hình | Tự cài Scoop nếu chưa có, chọn sẵn profile (`Default` / `Minimal` / `Full Dev + AI`), gồm **Neovim**, **Antigravity IDE**, VS Code, Node.js, Python, Git... Hỗ trợ cài thêm gói `bucket/app` và `winget:<id>`. |
-| **Debloat Windows** | Dọn app rác có sẵn của Windows 11 | Bấm **Scan PC** để lọc app đang có trong 42 app hỗ trợ, xem trước an toàn bằng **Preview cleanup** rồi mới áp dụng. Tự bảo vệ Store, Terminal, Calculator, WebView2... |
+| **Install** | Cài app & khôi phục cấu hình | Tự cài Scoop nếu chưa có, chọn sẵn profile (`Default` / `Minimal` / `Full Dev + AI`), gồm **Neovim**, **Antigravity IDE**, VS Code, Node.js, Python, Git... Hỗ trợ cài thêm gói `bucket/app` và `winget:<id>` (gồm tuỳ chọn **Microsoft Edge**). |
+| **Debloat Windows** | Dọn app rác có sẵn của Windows 11 | Bấm **Scan PC** (quét nền không đơ giao diện) để lọc app đang có trong 42 app hỗ trợ, xem trước an toàn bằng **Preview cleanup** rồi mới áp dụng. Tự bảo vệ Store, Terminal, Calculator, WebView2... |
 | **Backup & Config** | Sao lưu cấu hình vào `config\` | Sao lưu PowerShell 7 + tuỳ chọn **Neovim**, **Windows Terminal**, **VS Code** (`settings.json`, `extensions.txt`), **Git** (`.gitconfig`). Có nút **Preview diff** xem thay đổi trước khi copy. |
-| **Doctor & Maintenance** | Kiểm tra & bảo trì môi trường | Phát hiện PATH/biến môi trường chết, kiểm tra phiên bản công cụ/IDE; tuỳ chọn cập nhật (`scoop update *`) và dọn cache Scoop. |
-| **Uninstall Apps** | Quét & gỡ sạch app đã cài | Bấm **Scan PC** để quét app **Win32**, **Scoop** và **Microsoft Store**, lọc tìm nhanh, xem trước bằng **Preview uninstall** rồi gỡ sạch kèm dọn thư mục dữ liệu thừa (`purge`). |
-| **Performance & Privacy** | Tắt animation, Recent files & quảng cáo/theo dõi | Tắt toàn bộ hiệu ứng chuyển động Windows, tắt sạch **Recent files / Quick Access / Jump Lists** (kèm xoá lịch sử), chặn **trình theo dõi, telemetry & quảng cáo** (Advertising ID, Start/Settings/Explorer/Lock Screen ads, `DiagTrack` khi chạy Admin), tuỳ chọn tắt độ trong suốt và khôi phục mặc định bất cứ lúc nào. |
+| **Doctor & Maintenance** | Kiểm tra & bảo trì môi trường | Phát hiện PATH/biến môi trường chết, kiểm tra phiên bản công cụ/IDE/Edge & **ứng dụng khởi động cùng Windows** (`Startup apps`); tuỳ chọn cập nhật **Scoop** (`scoop update *`), dọn cache Scoop, cập nhật **Winget** (`winget upgrade --all`) và **cài lại / sửa chữa Microsoft Edge** (`-ReinstallEdge`). |
+| **Uninstall Apps** | Quét & gỡ sạch app đã cài | Bấm **Scan PC** (quét nền không đơ giao diện) để quét app **Win32**, **Scoop** và **Microsoft Store**, lọc tìm nhanh, xem trước bằng **Preview uninstall** rồi gỡ sạch kèm dọn thư mục dữ liệu thừa (`purge`). |
+| **Performance & Privacy** | Tắt animation, tối ưu Explorer & quyền riêng tư | Tách riêng 2 nhóm độc lập: **(1) Animations & độ trong suốt** và **(2) Quyền riêng tư & Explorer** (Recent files/Jump Lists, trình theo dõi & quảng cáo, Classic Windows 10 context menu, Dev Explorer). Bật/tắt riêng từng nhóm và khôi phục mặc định bất cứ lúc nào. |
+| **Debloat Browser** | Dọn tính năng thừa trên Microsoft Edge & Google Chrome | Tắt Copilot/Sidebar/AI, Shopping/Rewards/Wallet, tin MSN & tab quảng cáo, Privacy Sandbox, telemetry, Startup Boost/chạy nền & Lens overlay qua **HKCU browser policy chính thức** (không cần Admin, không đụng bookmark/mật khẩu, hoàn tác 100% bằng Restore). |
 
 Mọi thao tác trên GUI đều hiển thị **chính xác lệnh sẽ chạy**, hỏi xác nhận trước khi thực thi và ghi log trực tiếp (log lưu tại `%TEMP%\windots-gui\`).
 
@@ -63,18 +64,24 @@ pwsh -ExecutionPolicy Bypass -File .\scripts\install.ps1
 .\scripts\debloat-app.ps1 -DryRun
 .\scripts\debloat-app.ps1 -All
 
-# 4. Kiểm tra môi trường & bảo trì Scoop
+# 4. Kiểm tra môi trường, Startup apps, bảo trì Scoop/Winget & cài lại Microsoft Edge
 .\scripts\doctor.ps1
-.\scripts\doctor.ps1 -UpdateScoop -CleanupScoop
+.\scripts\doctor.ps1 -UpdateScoop -CleanupScoop -UpdateWinget
+.\scripts\doctor.ps1 -ReinstallEdge
 
 # 5. Quét & gỡ sạch ứng dụng đã cài
 .\scripts\uninstall-app.ps1 -List
 .\scripts\uninstall-app.ps1 -Apps "scoop:7zip" -CleanLeftovers -DryRun
 
-# 6. Tắt / khôi phục animation, Recent files & trình theo dõi/quảng cáo Windows
-.\scripts\tweaks.ps1 -Action DisableAnimations -DisableRecentFiles -DisableTelemetryAds -DryRun
-.\scripts\tweaks.ps1 -Action DisableAnimations -DisableRecentFiles -DisableTelemetryAds -DisableTransparency
-.\scripts\tweaks.ps1 -Action RestoreAnimations -DisableRecentFiles -DisableTelemetryAds
+# 6. Tắt / khôi phục riêng Animations hoặc từng mục Explorer / Quyền riêng tư
+.\scripts\tweaks.ps1 -Action Apply -DisableAnimations -DryRun
+.\scripts\tweaks.ps1 -Action Apply -DisableRecentFiles -DisableTelemetryAds -ClassicContextMenu -DevExplorer -RestartExplorer
+.\scripts\tweaks.ps1 -Action Restore -DisableAnimations -DisableRecentFiles -DisableTelemetryAds -ClassicContextMenu -DevExplorer -RestartExplorer
+
+# 7. Dọn tính năng thừa trên Microsoft Edge & Google Chrome (xem trước / áp dụng / khôi phục)
+.\scripts\debloat-browser.ps1 -Action Apply -AllEdge -AllChrome -DryRun
+.\scripts\debloat-browser.ps1 -Action Apply -AllEdge -AllChrome
+.\scripts\debloat-browser.ps1 -Action Restore -AllEdge -AllChrome
 ```
 
 ---
@@ -95,7 +102,7 @@ scoop search <tên-app>
 ```text
 windots/
 ├─ start-gui.cmd             # Double-click để mở nhanh GUI
-├─ windots-gui.ps1           # Giao diện WinForms chính (6 tab)
+├─ windots-gui.ps1           # Giao diện WinForms chính (7 tab)
 ├─ config/
 │  ├─ apps.json              # Danh sách app, bucket & profile dùng chung
 │  └─ PowerShell/            # Cấu hình PowerShell 7 sao lưu sẵn
@@ -103,10 +110,11 @@ windots/
 │  ├─ install.ps1            # Cài Scoop/Winget, app & khôi phục cấu hình
 │  ├─ backup.ps1             # Sao lưu cấu hình PowerShell/Neovim/Terminal/VS Code/Git
 │  ├─ debloat-app.ps1        # Dọn app rác Windows 11 (+ debloat.cmd)
-│  ├─ doctor.ps1             # Kiểm tra sức khoẻ môi trường & bảo trì Scoop
+│  ├─ debloat-browser.ps1    # Dọn tính năng thừa Microsoft Edge & Google Chrome (HKCU policies)
+│  ├─ doctor.ps1             # Kiểm tra sức khoẻ môi trường, Startup apps & bảo trì Scoop/Winget/Edge
 │  ├─ uninstall-app.ps1      # Quét & gỡ sạch ứng dụng (+ app-inventory.ps1)
-│  ├─ tweaks.ps1             # Tắt / khôi phục toàn bộ animation & độ trong suốt Windows
-│  └─ common.ps1             # Helper dùng chung (+ gui-logic.ps1, gui-runner.ps1)
+│  ├─ tweaks.ps1             # Tắt / khôi phục animation, Classic menu, Dev Explorer & quyền riêng tư
+│  └─ common.ps1             # Helper dùng chung (+ gui-logic.ps1, gui-panels.ps1, gui-runner.ps1)
 └─ README.md / CHANGELOG.md / CONTRIBUTING.md
 ```
 

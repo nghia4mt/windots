@@ -8,7 +8,7 @@ function Test-GuiInstallerScriptPath {
         $candidate = [System.IO.Path]::GetFullPath($ScriptPath)
         $real = [System.IO.Path]::GetFullPath($script:InstallScript)
         $scriptsDir = Split-Path $real -Parent
-        foreach ($name in @('install.ps1', 'debloat-app.ps1', 'backup.ps1', 'doctor.ps1', 'uninstall-app.ps1', 'tweaks.ps1')) {
+        foreach ($name in @('install.ps1', 'debloat-app.ps1', 'debloat-browser.ps1', 'backup.ps1', 'doctor.ps1', 'uninstall-app.ps1', 'tweaks.ps1')) {
             $protected = if ($name -eq 'install.ps1') { $real } else { Join-Path $scriptsDir $name }
             if ([string]::Equals($candidate, $protected, [System.StringComparison]::OrdinalIgnoreCase)) {
                 return $true
