@@ -327,25 +327,31 @@ function New-GuiDoctorPlan {
     param(
         [Parameter(Mandatory)][string] $ScriptPath,
         [switch] $UpdateScoop,
-        [switch] $CleanupScoop
+        [switch] $CleanupScoop,
+        [switch] $UpdateWinget,
+        [switch] $ReinstallEdge
     )
 
     $arguments = [System.Collections.Generic.List[string]]::new()
     if ($UpdateScoop) { $arguments.Add('-UpdateScoop') }
     if ($CleanupScoop) { $arguments.Add('-CleanupScoop') }
+    if ($UpdateWinget) { $arguments.Add('-UpdateWinget') }
+    if ($ReinstallEdge) { $arguments.Add('-ReinstallEdge') }
 
     $argumentText = $arguments -join ' '
     $commandLine = 'pwsh -NoProfile -ExecutionPolicy Bypass -File ' + (Format-GuiArgument -Value $ScriptPath)
     if ($argumentText) { $commandLine += ' ' + $argumentText }
 
     return @{
-        Kind         = 'Doctor'
-        ScriptPath   = $ScriptPath
-        UpdateScoop  = [bool]$UpdateScoop
-        CleanupScoop = [bool]$CleanupScoop
-        Arguments    = $argumentText
-        CommandLine  = $commandLine
-        SkipScoop    = $true
+        Kind          = 'Doctor'
+        ScriptPath    = $ScriptPath
+        UpdateScoop   = [bool]$UpdateScoop
+        CleanupScoop  = [bool]$CleanupScoop
+        UpdateWinget  = [bool]$UpdateWinget
+        ReinstallEdge = [bool]$ReinstallEdge
+        Arguments     = $argumentText
+        CommandLine   = $commandLine
+        SkipScoop     = $true
     }
 }
 
@@ -439,11 +445,14 @@ function New-GuiUninstallPlan {
 function New-GuiTweakPlan {
     param(
         [Parameter(Mandatory)][string] $ScriptPath,
-        [ValidateSet('DisableAnimations', 'RestoreAnimations', 'Status')]
-        [string] $Action = 'DisableAnimations',
+        [ValidateSet('Apply', 'Restore', 'DisableAnimations', 'RestoreAnimations', 'Status')]
+        [string] $Action = 'Apply',
+        [switch] $DisableAnimations,
         [switch] $DisableTransparency,
         [switch] $DisableRecentFiles,
         [switch] $DisableTelemetryAds,
+        [switch] $ClassicContextMenu,
+        [switch] $DevExplorer,
         [switch] $RestartExplorer,
         [switch] $DryRun
     )
@@ -451,9 +460,12 @@ function New-GuiTweakPlan {
     $arguments = [System.Collections.Generic.List[string]]::new()
     $arguments.Add('-Action')
     $arguments.Add($Action)
+    if ($DisableAnimations) { $arguments.Add('-DisableAnimations') }
     if ($DisableTransparency) { $arguments.Add('-DisableTransparency') }
     if ($DisableRecentFiles) { $arguments.Add('-DisableRecentFiles') }
     if ($DisableTelemetryAds) { $arguments.Add('-DisableTelemetryAds') }
+    if ($ClassicContextMenu) { $arguments.Add('-ClassicContextMenu') }
+    if ($DevExplorer) { $arguments.Add('-DevExplorer') }
     if ($RestartExplorer) { $arguments.Add('-RestartExplorer') }
     if ($DryRun) { $arguments.Add('-DryRun') }
 
@@ -465,13 +477,71 @@ function New-GuiTweakPlan {
         Kind                = 'Tweaks'
         ScriptPath          = $ScriptPath
         Action              = $Action
+        DisableAnimations   = [bool]$DisableAnimations
         DisableTransparency = [bool]$DisableTransparency
         DisableRecentFiles  = [bool]$DisableRecentFiles
         DisableTelemetryAds = [bool]$DisableTelemetryAds
+        ClassicContextMenu  = [bool]$ClassicContextMenu
+        DevExplorer         = [bool]$DevExplorer
         RestartExplorer     = [bool]$RestartExplorer
         DryRun              = [bool]$DryRun
         Arguments           = $argumentText
         CommandLine         = $commandLine
         SkipScoop           = $true
+    }
+}
+
+function New-GuiBrowserDebloatPlan {
+    param(
+        [Parameter(Mandatory)][string] $ScriptPath,
+        [ValidateSet('Apply', 'Restore', 'Status')]
+        [string] $Action = 'Apply',
+        [switch] $EdgeAIAndSidebar,
+        [switch] $EdgeShoppingAndRewards,
+        [switch] $EdgeNewTabAndNews,
+        [switch] $EdgeTelemetryAndTracking,
+        [switch] $EdgeBackgroundAndBloat,
+        [switch] $ChromeAI,
+        [switch] $ChromeAdsAndPrivacySandbox,
+        [switch] $ChromeTelemetryAndReporting,
+        [switch] $ChromeBackgroundAndBloat,
+        [switch] $DryRun
+    )
+
+    $arguments = [System.Collections.Generic.List[string]]::new()
+    $arguments.Add('-Action')
+    $arguments.Add($Action)
+    if ($EdgeAIAndSidebar) { $arguments.Add('-EdgeAIAndSidebar') }
+    if ($EdgeShoppingAndRewards) { $arguments.Add('-EdgeShoppingAndRewards') }
+    if ($EdgeNewTabAndNews) { $arguments.Add('-EdgeNewTabAndNews') }
+    if ($EdgeTelemetryAndTracking) { $arguments.Add('-EdgeTelemetryAndTracking') }
+    if ($EdgeBackgroundAndBloat) { $arguments.Add('-EdgeBackgroundAndBloat') }
+    if ($ChromeAI) { $arguments.Add('-ChromeAI') }
+    if ($ChromeAdsAndPrivacySandbox) { $arguments.Add('-ChromeAdsAndPrivacySandbox') }
+    if ($ChromeTelemetryAndReporting) { $arguments.Add('-ChromeTelemetryAndReporting') }
+    if ($ChromeBackgroundAndBloat) { $arguments.Add('-ChromeBackgroundAndBloat') }
+    if ($DryRun) { $arguments.Add('-DryRun') }
+
+    $argumentText = $arguments -join ' '
+    $commandLine = 'pwsh -NoProfile -ExecutionPolicy Bypass -File ' + (Format-GuiArgument -Value $ScriptPath)
+    if ($argumentText) { $commandLine += ' ' + $argumentText }
+
+    return @{
+        Kind                        = 'BrowserDebloat'
+        ScriptPath                  = $ScriptPath
+        Action                      = $Action
+        EdgeAIAndSidebar            = [bool]$EdgeAIAndSidebar
+        EdgeShoppingAndRewards      = [bool]$EdgeShoppingAndRewards
+        EdgeNewTabAndNews           = [bool]$EdgeNewTabAndNews
+        EdgeTelemetryAndTracking    = [bool]$EdgeTelemetryAndTracking
+        EdgeBackgroundAndBloat      = [bool]$EdgeBackgroundAndBloat
+        ChromeAI                    = [bool]$ChromeAI
+        ChromeAdsAndPrivacySandbox  = [bool]$ChromeAdsAndPrivacySandbox
+        ChromeTelemetryAndReporting = [bool]$ChromeTelemetryAndReporting
+        ChromeBackgroundAndBloat    = [bool]$ChromeBackgroundAndBloat
+        DryRun                      = [bool]$DryRun
+        Arguments                   = $argumentText
+        CommandLine                 = $commandLine
+        SkipScoop                   = $true
     }
 }

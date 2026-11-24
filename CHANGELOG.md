@@ -5,6 +5,15 @@ Mọi thay đổi đáng chú ý của repo này được ghi ở đây.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-24
+
+### Added
+
+- `scripts\debloat-browser.ps1` & tab **Debloat Browser** trên GUI (`New-GuiBrowserDebloatPlan`): dọn các tính năng không cần thiết trên **Microsoft Edge** (Copilot/Sidebar/AI, Shopping/Rewards/Wallet/Collections, MSN News/sponsored sites/promos, telemetry/tracking, Startup Boost/chạy nền/PDF upsell) và **Google Chrome** (Gemini/GenAI/Help Me Write/Tab AI, Privacy Sandbox ads & Shopping list, telemetry/surveys/promo tabs, chạy nền/Lens overlay/prefetch) bằng HKCU browser policy chính thức (không cần Admin, không ảnh hưởng bookmark/mật khẩu/extension, hỗ trợ `-DryRun`, `-Action Status` và hoàn tác 100% qua `-Action Restore`).
+- `scripts\gui-panels.ps1`: tách các tab phụ ra khỏi `windots-gui.ps1` và bổ sung `Start-GuiBackgroundScan` để nút **Scan PC** trên tab Debloat và Uninstall Apps chạy bất đồng bộ trên Runspace nền mà không làm đơ giao diện.
+- `scripts\tweaks.ps1` & tab **Performance & Privacy**: tách riêng **Animations & visual effects** (`-DisableAnimations`, `-DisableTransparency`) và **Privacy & Explorer items** (`-DisableRecentFiles`, `-DisableTelemetryAds`, `-ClassicContextMenu`, `-DevExplorer`) thành 2 chức năng độc lập qua `-Action Apply` / `-Action Restore` (giữ tương thích ngược với `-Action DisableAnimations` / `-Action RestoreAnimations`); bổ sung **Classic Windows 10 context menu** và **Dev File Explorer** kèm `-DryRun` và `-Action Status`.
+- `scripts\doctor.ps1`, `config\apps.json` & tab **Doctor & Maintenance**: bổ sung kiểm tra danh sách ứng dụng tự khởi động (`HKCU`/`HKLM` `Run` keys, chỉ đọc), tuỳ chọn cập nhật toàn bộ gói Winget (`-UpdateWinget` -> `winget upgrade --all`) và tính năng **cài lại / sửa chữa Microsoft Edge** (`-ReinstallEdge`: tự động phát hiện và gỡ các policy chặn `EdgeUpdate`, IFEO hijack và khoá `DENY ACL` trên cả thư mục `Program Files (x86)\Microsoft\Edge*` lẫn `%LOCALAPPDATA%\Microsoft\Edge*`, cài lại qua `winget install Microsoft.Edge --force` hoặc fallback bộ cài chính thức có xác thực chữ ký Microsoft; đồng thời thêm `winget:Microsoft.Edge` vào danh mục tuỳ chọn của tab Install).
+
 ## [1.3.0] - 2026-11-23
 
 ### Added
