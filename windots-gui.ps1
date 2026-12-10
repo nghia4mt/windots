@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 <#
 .SYNOPSIS
     WinForms GUI for Windots (install and debloat).
@@ -512,7 +512,7 @@ function Set-GuiBusyState {
     $script:Running = $Busy
     if ($script:Ui.ContainsKey('TaskTabs')) {
         $script:Ui.TaskTabs.Enabled = -not $Busy
-        foreach ($name in @('DebloatAppsList', 'DebloatSelectAllButton', 'DebloatClearAppsButton', 'DebloatSearchBox', 'DebloatScanButton', 'BackupNeovimBox', 'BackupTerminalBox', 'BackupVSCodeBox', 'BackupGitBox', 'BackupDestinationBox', 'BackupBrowseButton', 'BackupMirrorBox', 'PreviewBackupButton', 'DoctorUpdateScoopBox', 'DoctorCleanupScoopBox', 'DoctorUpdateWingetBox', 'DoctorReinstallEdgeBox', 'UninstallAppsList', 'UninstallSearchBox', 'UninstallSourceBox', 'UninstallScanButton', 'UninstallSelectVisibleButton', 'UninstallClearButton', 'UninstallCleanLeftoversBox', 'UninstallRestorePointBox', 'ApplyUninstallButton', 'TweakDisableRadio', 'TweakRestoreRadio', 'TweakAnimationsBox', 'TweakRecentFilesBox', 'TweakTelemetryAdsBox', 'TweakClassicMenuBox', 'TweakDevExplorerBox', 'TweakTransparencyBox', 'TweakRestartExplorerBox', 'TweakRefreshButton', 'PreviewTweakButton', 'BrowserApplyRadio', 'BrowserRestoreRadio', 'BrowserEdgeAllButton', 'BrowserEdgeNoneButton', 'BrowserEdgeAIBox', 'BrowserEdgeShoppingBox', 'BrowserEdgeNewTabBox', 'BrowserEdgeTelemetryBox', 'BrowserEdgeBackgroundBox', 'BrowserChromeAllButton', 'BrowserChromeNoneButton', 'BrowserChromeAIBox', 'BrowserChromeAdsBox', 'BrowserChromeTelemetryBox', 'BrowserChromeBackgroundBox', 'BrowserDnsEdgeBox', 'BrowserDnsChromeBox', 'BrowserDnsProviderBox', 'BrowserDnsCustomUrlBox', 'PreviewBrowserButton')) {
+        foreach ($name in @('DebloatAppsList', 'DebloatSelectAllButton', 'DebloatClearAppsButton', 'DebloatSearchBox', 'DebloatScanButton', 'BackupNeovimBox', 'BackupTerminalBox', 'BackupVSCodeBox', 'BackupGitBox', 'BackupDestinationBox', 'BackupBrowseButton', 'BackupMirrorBox', 'PreviewBackupButton', 'DoctorUpdateScoopBox', 'DoctorCleanupScoopBox', 'DoctorUpdateWingetBox', 'DoctorReinstallEdgeBox', 'UninstallAppsList', 'UninstallSearchBox', 'UninstallSourceBox', 'UninstallScanButton', 'UninstallSelectVisibleButton', 'UninstallClearButton', 'UninstallCleanLeftoversBox', 'UninstallRestorePointBox', 'ApplyUninstallButton', 'TweakDisableRadio', 'TweakRestoreRadio', 'TweakAnimationsBox', 'TweakRecentFilesBox', 'TweakTelemetryAdsBox', 'TweakClassicMenuBox', 'TweakDevExplorerBox', 'TweakTransparencyBox', 'TweakRestartExplorerBox', 'TweakRefreshButton', 'PreviewTweakButton', 'BrowserApplyRadio', 'BrowserRestoreRadio', 'BrowserRemoveEdgeRadio', 'BrowserRemoveEdgeKeepUserDataBox', 'BrowserRemoveEdgeIncludeWebView2Box', 'BrowserRemoveEdgeSkipBlockBox', 'BrowserEdgeAllButton', 'BrowserEdgeNoneButton', 'BrowserEdgeAIBox', 'BrowserEdgeShoppingBox', 'BrowserEdgeNewTabBox', 'BrowserEdgeTelemetryBox', 'BrowserEdgeBackgroundBox', 'BrowserChromeAllButton', 'BrowserChromeNoneButton', 'BrowserChromeAIBox', 'BrowserChromeAdsBox', 'BrowserChromeTelemetryBox', 'BrowserChromeBackgroundBox', 'BrowserDnsEdgeBox', 'BrowserDnsChromeBox', 'BrowserDnsProviderBox', 'BrowserDnsCustomUrlBox', 'PreviewBrowserButton')) {
             if ($script:Ui.ContainsKey($name)) { $script:Ui[$name].Enabled = -not $Busy }
         }
         if ((Get-Command Update-GuiBrowserDnsControls -ErrorAction SilentlyContinue) -and (-not $Busy)) {
@@ -586,7 +586,12 @@ function Update-GuiPreview {
         (-not ($script:Ui.ContainsKey('TweakDevExplorerBox') -and $script:Ui.TweakDevExplorerBox.Checked))
         $tweakButtonText = if ($tweakRestore) { '&Restore defaults' } elseif ($tweakAnimOnly) { '&Disable animations' } else { '&Apply tweaks' }
         $browserRestore = $script:Ui.ContainsKey('BrowserRestoreRadio') -and $script:Ui.BrowserRestoreRadio.Checked
-        $browserButtonText = if ($browserRestore) { '&Restore browser' } else { '&Debloat browser' }
+        $browserRemoveEdge = $script:Ui.ContainsKey('BrowserRemoveEdgeRadio') -and $script:Ui.BrowserRemoveEdgeRadio.Checked
+        $browserButtonText = if ($browserRemoveEdge) { '&Uninstall Edge...' } elseif ($browserRestore) { '&Restore browser' } else { '&Debloat browser' }
+        if ($script:Ui.ContainsKey('PreviewBrowserButton')) {
+            $script:Ui.PreviewBrowserButton.Text = if ($browserRemoveEdge) { '&Preview removal' } else { '&Preview policies' }
+        }
+        Set-GuiButtonStyle -Button $script:Ui.RunButton -Variant $(if ($isBrowser -and $browserRemoveEdge) { 'Danger' } else { 'Primary' })
         $script:Ui.RunButton.Text = if ($isDebloat) { '&Preview cleanup' } elseif ($isBackup) { '&Start backup' } elseif ($isDoctor) { '&Run doctor' } elseif ($isUninstall) { '&Preview uninstall' } elseif ($isTweaks) { $tweakButtonText } elseif ($isBrowser) { $browserButtonText } else { '&Start install' }
         $script:Ui.AdminBanner.Visible = $script:IsAdmin -and ($tabIndex -eq 0)
         $script:Ui.RelaunchButton.Visible = $script:IsAdmin -and ($tabIndex -eq 0)
@@ -597,6 +602,27 @@ function Update-GuiPreview {
     if ($isBrowser) {
         if (Get-Command Update-GuiBrowserDnsControls -ErrorAction SilentlyContinue) {
             Update-GuiBrowserDnsControls
+        }
+        $isRemoveEdge = $script:Ui.ContainsKey('BrowserRemoveEdgeRadio') -and $script:Ui.BrowserRemoveEdgeRadio.Checked
+        if ($isRemoveEdge) {
+            $target = Join-Path (Split-Path $script:InstallScript -Parent) 'remove-edge.ps1'
+            $keepUserData = $script:Ui.ContainsKey('BrowserRemoveEdgeKeepUserDataBox') -and $script:Ui.BrowserRemoveEdgeKeepUserDataBox.Checked
+            $includeWebView2 = $script:Ui.ContainsKey('BrowserRemoveEdgeIncludeWebView2Box') -and $script:Ui.BrowserRemoveEdgeIncludeWebView2Box.Checked
+            $skipBlock = $script:Ui.ContainsKey('BrowserRemoveEdgeSkipBlockBox') -and $script:Ui.BrowserRemoveEdgeSkipBlockBox.Checked
+            $plan = New-GuiRemoveEdgePlan -ScriptPath $target `
+                -IncludeWebView2:$includeWebView2 `
+                -KeepUserData:$keepUserData `
+                -SkipBlockReinstall:$skipBlock
+            $exists = Test-Path -LiteralPath $target
+            $script:Ui.PreviewBox.Text = if (-not $exists) { "(missing) $target" } else { $plan.CommandLine }
+            $script:Ui.PreviewBox.ForeColor = if (-not $exists) { [System.Drawing.Color]::Red } else { [System.Drawing.Color]::Black }
+            $canRun = $exists -and (-not $script:Running)
+            $script:Ui.RunButton.Enabled = $canRun
+            if ($script:Ui.ContainsKey('PreviewBrowserButton')) {
+                $script:Ui.PreviewBrowserButton.Enabled = $canRun
+            }
+            $script:Preview = if ($exists) { $plan } else { $null }
+            return
         }
         $target = Join-Path (Split-Path $script:InstallScript -Parent) 'debloat-browser.ps1'
         $action = if ($script:Ui.ContainsKey('BrowserRestoreRadio') -and $script:Ui.BrowserRestoreRadio.Checked) { 'Restore' } else { 'Apply' }
@@ -927,6 +953,7 @@ function Invoke-GuiRunClick {
         $isUninstall = $false
         $isTweaks = $false
         $isBrowser = $false
+        $isRemoveEdge = $false
         $targetScript = $script:InstallScript
         $title = 'Install Scoop'
         $promptText = "Scoop is not installed yet. Install Scoop now?`r`n`r`n$($plan.CommandLine)"
@@ -941,10 +968,33 @@ function Invoke-GuiRunClick {
         $isUninstall = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'Uninstall'
         $isTweaks = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'Tweaks'
         $isBrowser = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'BrowserDebloat'
+        $isRemoveEdge = $plan.ContainsKey('Kind') -and $plan.Kind -eq 'RemoveEdge'
         $targetScript = $script:InstallScript
         $title = 'Confirm install'
         $promptText = "Run this command?`r`n`r`n$($plan.CommandLine)"
-        if ($isBrowser) {
+        if ($isRemoveEdge) {
+            $targetScript = $plan.ScriptPath
+            if ($PreviewBrowser) {
+                $plan = New-GuiRemoveEdgePlan -ScriptPath $targetScript `
+                    -IncludeWebView2:$plan.IncludeWebView2 `
+                    -KeepUserData:$plan.KeepUserData `
+                    -SkipBlockReinstall:$plan.SkipBlockReinstall `
+                    -WhatIf
+                $title = 'Preview Microsoft Edge removal'
+                $promptText = "Preview complete Microsoft Edge removal (-WhatIf) without modifying your system?`r`n`r`n$($plan.CommandLine)"
+            }
+            else {
+                if (-not $script:IsAdmin) {
+                    [void](Request-GuiElevation -Reason 'Completely uninstalling Microsoft Edge (stopping system services, running system-level setup.exe, removing provisioned Appx packages, and blocking EdgeUpdate reinstall) requires administrator rights.')
+                    return
+                }
+                $wvNote = if ($plan.IncludeWebView2) { "`r`nWARNING: WebView2 Runtime will ALSO be removed, which may break apps that embed Edge (Teams, Office, Winget/GUI tools)." } else { "`r`nWebView2 Runtime will be preserved." }
+                $dataNote = if ($plan.KeepUserData) { 'User data (bookmarks/profiles) will be kept.' } else { 'Local Edge user data will be deleted.' }
+                $title = 'Confirm Microsoft Edge removal'
+                $promptText = "Permanently uninstall Microsoft Edge from this PC? $dataNote$wvNote`r`n`r`nPreview removal first (-WhatIf) to inspect every step. This action cannot be undone easily.`r`n`r`n$($plan.CommandLine)"
+            }
+        }
+        elseif ($isBrowser) {
             $targetScript = $plan.ScriptPath
             if ($PreviewBrowser) {
                 $plan = New-GuiBrowserDebloatPlan -ScriptPath $targetScript `
@@ -1075,10 +1125,11 @@ function Invoke-GuiRunClick {
             }
         }
     }
-    $answer = Show-GuiPrompt -Text $promptText -Title $title -Buttons 'YesNo' -Icon 'Question'
+    $promptIcon = if ($isRemoveEdge -and (-not $PreviewBrowser)) { 'Warning' } else { 'Question' }
+    $answer = Show-GuiPrompt -Text $promptText -Title $title -Buttons 'YesNo' -Icon $promptIcon
     if ($answer -ne 'Yes') { return }
 
-    if ((-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and (-not $isUninstall) -and (-not $isTweaks) -and (-not $isBrowser) -and $script:IsAdmin -and (-not $plan.SkipScoop)) {
+    if ((-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and (-not $isUninstall) -and (-not $isTweaks) -and (-not $isBrowser) -and (-not $isRemoveEdge) -and $script:IsAdmin -and (-not $plan.SkipScoop)) {
         $elevated = Show-GuiPrompt -Text "This plan still installs Scoop, and install.ps1 refuses to do that from an elevated window.`r`n`r`nShow how to open a normal terminal?`r`n`r`nChoose No to stay here and tick 'Skip Scoop' (the config and app steps run fine elevated)." -Title 'Scoop needs a normal window' -Buttons 'YesNo' -Icon 'Warning'
         if ($elevated -eq 'Yes') {
             Start-GuiRelaunch
@@ -1093,7 +1144,7 @@ function Invoke-GuiRunClick {
     $script:Ui.PreviewBox.Text = $plan.CommandLine
     $script:Ui.LogBox.Clear()
     Add-GuiLogLine -Line "# $($plan.CommandLine)"
-    if ($script:IsAdmin -and (-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and (-not $isUninstall) -and (-not $isTweaks) -and (-not $isBrowser)) {
+    if ($script:IsAdmin -and (-not $isDebloat) -and (-not $isBackup) -and (-not $isDoctor) -and (-not $isUninstall) -and (-not $isTweaks) -and (-not $isBrowser) -and (-not $isRemoveEdge)) {
         Add-GuiLogLine -Line '[warn] elevated window: fine for the config/app steps, install.ps1 only refuses Scoop.'
     }
 
@@ -1120,8 +1171,8 @@ function Invoke-GuiRunClick {
     # A close that was queued for the previous run must never shut this one down.
     $script:ClosePending = $false
     $script:Run = @{
-        Kind        = if ($isDebloat) { 'Debloat' } elseif ($isBackup) { 'Backup' } elseif ($isDoctor) { 'Doctor' } elseif ($isUninstall) { 'Uninstall' } elseif ($isTweaks) { 'Tweaks' } elseif ($isBrowser) { 'BrowserDebloat' } else { 'Install' }
-        DryRun      = if ($isDebloat -or $isBackup -or $isUninstall -or $isTweaks -or $isBrowser) { [bool]$plan.DryRun } else { $false }
+        Kind        = if ($isDebloat) { 'Debloat' } elseif ($isBackup) { 'Backup' } elseif ($isDoctor) { 'Doctor' } elseif ($isUninstall) { 'Uninstall' } elseif ($isTweaks) { 'Tweaks' } elseif ($isRemoveEdge) { 'RemoveEdge' } elseif ($isBrowser) { 'BrowserDebloat' } else { 'Install' }
+        DryRun      = if ($isDebloat -or $isBackup -or $isUninstall -or $isTweaks -or $isBrowser) { [bool]$plan.DryRun } elseif ($isRemoveEdge) { [bool]$plan.WhatIf } else { $false }
         Child       = $child
         StartTime   = Get-Date
         Exited      = $false
@@ -1270,25 +1321,46 @@ function New-WindotsForm {
     $form.Font = [System.Drawing.Font]::new('Segoe UI', 9.25)
     $form.BackColor = [System.Drawing.Color]::FromArgb(241, 245, 249)
     $form.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
-    $form.ClientSize = [System.Drawing.Size]::new(1040, 808)
+    $form.ClientSize = [System.Drawing.Size]::new(1060, 860)
     $form.MinimumSize = [System.Drawing.Size]::new(900, 700)
 
-    # Root vertical layout: header, optional admin strip, tabs, command/actions, log, status bar
+    # Root vertical layout: pinned header, optional admin strip, scrollable body, pinned status bar
     $root = [System.Windows.Forms.TableLayoutPanel]::new()
     $root.Name = 'RootLayout'
     $root.Dock = 'Fill'
     $root.ColumnCount = 1
-    $root.RowCount = 6
+    $root.RowCount = 4
     $root.Padding = [System.Windows.Forms.Padding]::new(0)
     $root.Margin = [System.Windows.Forms.Padding]::new(0)
     [void]$root.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
     [void]$root.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 56))
     [void]$root.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
-    [void]$root.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 404))
-    [void]$root.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
     [void]$root.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
     [void]$root.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 30))
     $form.Controls.Add($root)
+
+    # Scrollable middle container so tabs, command preview, and live output never collapse or clip
+    $bodyScroll = [System.Windows.Forms.Panel]::new()
+    $bodyScroll.Name = 'BodyScrollPanel'
+    $bodyScroll.Dock = 'Fill'
+    $bodyScroll.AutoScroll = $true
+    $bodyScroll.Padding = [System.Windows.Forms.Padding]::new(0)
+    $bodyScroll.Margin = [System.Windows.Forms.Padding]::new(0)
+    $root.Controls.Add($bodyScroll, 0, 2)
+
+    $bodyLayout = [System.Windows.Forms.TableLayoutPanel]::new()
+    $bodyLayout.Name = 'BodyLayout'
+    $bodyLayout.Location = [System.Drawing.Point]::new(0, 0)
+    $bodyLayout.Anchor = [System.Windows.Forms.AnchorStyles]'Top, Left, Right'
+    $bodyLayout.ColumnCount = 1
+    $bodyLayout.RowCount = 3
+    $bodyLayout.Padding = [System.Windows.Forms.Padding]::new(0)
+    $bodyLayout.Margin = [System.Windows.Forms.Padding]::new(0)
+    [void]$bodyLayout.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$bodyLayout.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 54))
+    [void]$bodyLayout.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::AutoSize))
+    [void]$bodyLayout.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 46))
+    $bodyScroll.Controls.Add($bodyLayout)
 
     # --- 1. Header bar -----------------------------------------------------
     $headerBar = [System.Windows.Forms.TableLayoutPanel]::new()
@@ -1403,7 +1475,7 @@ function New-WindotsForm {
     $tabsHost.Dock = 'Fill'
     $tabsHost.Padding = [System.Windows.Forms.Padding]::new(14, 10, 14, 4)
     $tabsHost.Margin = [System.Windows.Forms.Padding]::new(0)
-    $root.Controls.Add($tabsHost, 0, 2)
+    $bodyLayout.Controls.Add($tabsHost, 0, 0)
 
     $installGroup = [System.Windows.Forms.Panel]::new()
     $installGroup.Name = 'InstallGroup'
@@ -1714,7 +1786,7 @@ function New-WindotsForm {
     $commandWrap.AutoSize = $true
     $commandWrap.Padding = [System.Windows.Forms.Padding]::new(14, 4, 14, 4)
     $commandWrap.Margin = [System.Windows.Forms.Padding]::new(0)
-    $root.Controls.Add($commandWrap, 0, 3)
+    $bodyLayout.Controls.Add($commandWrap, 0, 1)
 
     $commandGroup = [System.Windows.Forms.Panel]::new()
     $commandGroup.Name = 'CommandGroup'
@@ -1878,21 +1950,21 @@ function New-WindotsForm {
     $logHost.Dock = 'Fill'
     $logHost.Padding = [System.Windows.Forms.Padding]::new(14, 4, 14, 10)
     $logHost.Margin = [System.Windows.Forms.Padding]::new(0)
-    $root.Controls.Add($logHost, 0, 4)
+    $bodyLayout.Controls.Add($logHost, 0, 2)
 
     $logTitle = [System.Windows.Forms.Label]::new()
     $logTitle.Name = 'LogTitleLabel'
     $logTitle.Text = 'Live output'
-    $logTitle.Font = [System.Drawing.Font]::new('Segoe UI', 8.5, [System.Drawing.FontStyle]::Bold)
-    $logTitle.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+    $logTitle.Font = [System.Drawing.Font]::new('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+    $logTitle.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
     $logTitle.Dock = 'Top'
-    $logTitle.Height = 20
+    $logTitle.Height = 24
 
     $logCard = [System.Windows.Forms.Panel]::new()
     $logCard.Name = 'LogCard'
     $logCard.Dock = 'Fill'
     $logCard.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
-    $logCard.Padding = [System.Windows.Forms.Padding]::new(10, 8, 10, 8)
+    $logCard.Padding = [System.Windows.Forms.Padding]::new(14, 10, 14, 10)
 
     $logBox = [System.Windows.Forms.RichTextBox]::new()
     $logBox.Name = 'LogBox'
@@ -1900,13 +1972,13 @@ function New-WindotsForm {
     $logBox.BorderStyle = 'None'
     $logBox.Multiline = $true
     $logBox.ReadOnly = $true
-    $logBox.WordWrap = $false
-    $logBox.ScrollBars = 'Both'
+    $logBox.WordWrap = $true
+    $logBox.ScrollBars = 'Vertical'
     $logBox.DetectUrls = $false
     $logBox.HideSelection = $false
-    $logBox.Font = [System.Drawing.Font]::new('Consolas', 9.5)
+    $logBox.Font = [System.Drawing.Font]::new('Consolas', 10.5)
     $logBox.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
-    $logBox.ForeColor = [System.Drawing.Color]::FromArgb(226, 232, 240)
+    $logBox.ForeColor = [System.Drawing.Color]::FromArgb(241, 245, 249)
     $logCard.Controls.Add($logBox)
     $logHost.Controls.Add($logCard)
     $logHost.Controls.Add($logTitle)
@@ -1917,7 +1989,7 @@ function New-WindotsForm {
     $statusHost.Dock = 'Fill'
     $statusHost.BackColor = [System.Drawing.Color]::White
     $statusHost.Margin = [System.Windows.Forms.Padding]::new(0)
-    $root.Controls.Add($statusHost, 0, 5)
+    $root.Controls.Add($statusHost, 0, 3)
 
     $statusDivider = [System.Windows.Forms.Panel]::new()
     $statusDivider.Dock = 'Top'
@@ -2081,6 +2153,44 @@ function New-WindotsForm {
     if ($InitialTab -ge 0 -and $InitialTab -lt $taskTabs.TabPages.Count) {
         $taskTabs.SelectedIndex = $InitialTab
     }
+
+    $bodyScroll.Tag = @{
+        Form        = $form
+        Layout      = $bodyLayout
+        CommandWrap = $commandWrap
+    }
+    $syncBodyLayout = {
+        param($scrollPanel)
+        if (-not $scrollPanel -or $scrollPanel.IsDisposed -or -not $scrollPanel.Tag) { return }
+        $state = $scrollPanel.Tag
+        $targetForm = $state.Form
+        $layout = $state.Layout
+        $cmdWrap = $state.CommandWrap
+        if (-not $layout -or $layout.IsDisposed) { return }
+
+        $dpiScale = if ($targetForm -and $targetForm.DeviceDpi -gt 0) { [Math]::Max(1.0, $targetForm.DeviceDpi / 96.0) } else { 1.0 }
+        $minFlexHeight = [int][Math]::Round(600 * $dpiScale)
+        $cmdHeight = if ($cmdWrap.Height -gt 0) { $cmdWrap.Height } else { $cmdWrap.PreferredSize.Height }
+        $minBodyHeight = $minFlexHeight + $cmdHeight
+        $targetWidth = [Math]::Max(1, $scrollPanel.ClientSize.Width)
+        $targetHeight = [Math]::Max($minBodyHeight, $scrollPanel.ClientSize.Height)
+        if ($layout.Width -ne $targetWidth -or $layout.Height -ne $targetHeight) {
+            $layout.Size = [System.Drawing.Size]::new($targetWidth, $targetHeight)
+        }
+    }
+    $bodyScroll.Add_SizeChanged({
+            param($sender, $eventArgs)
+            & $syncBodyLayout $sender
+        }.GetNewClosure())
+    $form.Add_Shown({
+            param($sender, $eventArgs)
+            $scrollPanel = @($sender.Controls.Find('BodyScrollPanel', $true))[0]
+            if ($scrollPanel -and $scrollPanel.Tag -and $scrollPanel.Tag.ContainsKey('Sync')) {
+                & $scrollPanel.Tag.Sync $scrollPanel
+            }
+        })
+    $bodyScroll.Tag.Sync = $syncBodyLayout
+    & $syncBodyLayout $bodyScroll
 
     Update-GuiPreview
 

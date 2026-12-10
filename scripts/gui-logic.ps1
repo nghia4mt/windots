@@ -610,3 +610,35 @@ function New-GuiBrowserDebloatPlan {
         SkipScoop                   = $true
     }
 }
+
+function New-GuiRemoveEdgePlan {
+    param(
+        [Parameter(Mandatory)][string] $ScriptPath,
+        [switch] $IncludeWebView2,
+        [switch] $KeepUserData,
+        [switch] $SkipBlockReinstall,
+        [switch] $WhatIf
+    )
+
+    $arguments = [System.Collections.Generic.List[string]]::new()
+    if ($IncludeWebView2) { $arguments.Add('-IncludeWebView2') }
+    if ($KeepUserData) { $arguments.Add('-KeepUserData') }
+    if ($SkipBlockReinstall) { $arguments.Add('-SkipBlockReinstall') }
+    if ($WhatIf) { $arguments.Add('-WhatIf') }
+
+    $argumentText = $arguments -join ' '
+    $commandLine = 'pwsh -NoProfile -ExecutionPolicy Bypass -File ' + (Format-GuiArgument -Value $ScriptPath)
+    if ($argumentText) { $commandLine += ' ' + $argumentText }
+
+    return @{
+        Kind               = 'RemoveEdge'
+        ScriptPath         = $ScriptPath
+        IncludeWebView2    = [bool]$IncludeWebView2
+        KeepUserData       = [bool]$KeepUserData
+        SkipBlockReinstall = [bool]$SkipBlockReinstall
+        WhatIf             = [bool]$WhatIf
+        Arguments          = $argumentText
+        CommandLine        = $commandLine
+        SkipScoop          = $true
+    }
+}

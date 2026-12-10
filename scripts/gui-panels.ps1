@@ -1,4 +1,4 @@
-# Secondary WinForms tab panel builders and async background scan helpers for windots-gui.ps1.
+﻿# Secondary WinForms tab panel builders and async background scan helpers for windots-gui.ps1.
 
 function Start-GuiBackgroundScan {
     param(
@@ -1449,6 +1449,26 @@ function New-GuiDebloatPanel {
 }
 
 function Update-GuiBrowserDnsControls {
+    $isRemoveEdge = $script:Ui.ContainsKey('BrowserRemoveEdgeRadio') -and $script:Ui.BrowserRemoveEdgeRadio.Checked
+    if ($script:Ui.ContainsKey('BrowserPolicyLayout') -and $script:Ui.BrowserPolicyLayout) {
+        $script:Ui.BrowserPolicyLayout.Visible = -not $isRemoveEdge
+    }
+    if ($script:Ui.ContainsKey('BrowserRemoveEdgeCard') -and $script:Ui.BrowserRemoveEdgeCard) {
+        $script:Ui.BrowserRemoveEdgeCard.Visible = $isRemoveEdge
+    }
+    if ($script:Ui.ContainsKey('BrowserInfoCard') -and $script:Ui.BrowserInfoCard -and $script:Ui.ContainsKey('BrowserInfoHint') -and $script:Ui.BrowserInfoHint) {
+        if ($isRemoveEdge) {
+            $script:Ui.BrowserInfoCard.BackColor = [System.Drawing.Color]::FromArgb(254, 242, 242)
+            $script:Ui.BrowserInfoHint.ForeColor = [System.Drawing.Color]::FromArgb(153, 27, 27)
+            $script:Ui.BrowserInfoHint.Text = 'Stops Edge processes, runs setup.exe --force-uninstall, removes Edge Appx/provisioned packages, services, scheduled tasks, leftovers, and blocks EdgeUpdate reinstall. Administrator rights required to uninstall (Preview removal -WhatIf runs safely without Admin).'
+        }
+        else {
+            $script:Ui.BrowserInfoCard.BackColor = [System.Drawing.Color]::FromArgb(239, 246, 255)
+            $script:Ui.BrowserInfoHint.ForeColor = [System.Drawing.Color]::FromArgb(30, 58, 138)
+            $script:Ui.BrowserInfoHint.Text = 'Uses official per-user HKCU policies (no Admin required; never touches bookmarks, passwords, or extensions). Supports optional Secure DNS (DoH) via Cloudflare, Google, Quad9, AdGuard, NextDNS, OpenDNS, or custom URL. Restart Edge/Chrome or reload edge://policy & chrome://policy.'
+        }
+    }
+
     if (-not $script:Ui.ContainsKey('BrowserDnsProviderBox') -or -not $script:Ui.ContainsKey('BrowserDnsCustomUrlBox')) { return }
 
     $edgeDns = $script:Ui.ContainsKey('BrowserDnsEdgeBox') -and $script:Ui.BrowserDnsEdgeBox.Checked
@@ -1527,15 +1547,14 @@ function New-GuiBrowserDebloatPanel {
     $outer = [System.Windows.Forms.TableLayoutPanel]::new()
     $outer.Dock = 'Fill'
     $outer.ColumnCount = 1
-    $outer.RowCount = 4
+    $outer.RowCount = 3
     [void]$outer.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
     [void]$outer.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 26))
     [void]$outer.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    [void]$outer.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 76))
     [void]$outer.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 38))
     $panel.Controls.Add($outer)
 
-    # Top mode bar: Apply vs Restore
+    # Top mode bar: Apply vs Restore vs Uninstall Edge
     $modeRow = [System.Windows.Forms.FlowLayoutPanel]::new()
     $modeRow.Name = 'BrowserModeRow'
     $modeRow.Dock = 'Fill'
@@ -1547,12 +1566,12 @@ function New-GuiBrowserDebloatPanel {
     $applyRadio = [System.Windows.Forms.RadioButton]::new()
     $applyRadio.Name = 'BrowserApplyRadio'
     $applyRadio.UseMnemonic = $false
-    $applyRadio.Text = 'Apply browser debloat policies (disable bloat)'
+    $applyRadio.Text = 'Apply browser debloat policies'
     $applyRadio.Checked = $true
     $applyRadio.AutoSize = $true
     $applyRadio.Font = [System.Drawing.Font]::new('Segoe UI', 8.75, [System.Drawing.FontStyle]::Bold)
     $applyRadio.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
-    $applyRadio.Margin = [System.Windows.Forms.Padding]::new(0, 1, 24, 0)
+    $applyRadio.Margin = [System.Windows.Forms.Padding]::new(0, 1, 18, 0)
     $applyRadio.Add_CheckedChanged({ Update-GuiPreview })
     $modeRow.Controls.Add($applyRadio)
     $script:Ui.BrowserApplyRadio = $applyRadio
@@ -1560,15 +1579,46 @@ function New-GuiBrowserDebloatPanel {
     $restoreRadio = [System.Windows.Forms.RadioButton]::new()
     $restoreRadio.Name = 'BrowserRestoreRadio'
     $restoreRadio.UseMnemonic = $false
-    $restoreRadio.Text = 'Restore browser defaults (remove selected policies)'
+    $restoreRadio.Text = 'Restore browser defaults'
     $restoreRadio.Checked = $false
     $restoreRadio.AutoSize = $true
     $restoreRadio.Font = [System.Drawing.Font]::new('Segoe UI', 8.75)
     $restoreRadio.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
-    $restoreRadio.Margin = [System.Windows.Forms.Padding]::new(0, 1, 0, 0)
+    $restoreRadio.Margin = [System.Windows.Forms.Padding]::new(0, 1, 18, 0)
     $restoreRadio.Add_CheckedChanged({ Update-GuiPreview })
     $modeRow.Controls.Add($restoreRadio)
     $script:Ui.BrowserRestoreRadio = $restoreRadio
+
+    $removeEdgeRadio = [System.Windows.Forms.RadioButton]::new()
+    $removeEdgeRadio.Name = 'BrowserRemoveEdgeRadio'
+    $removeEdgeRadio.UseMnemonic = $false
+    $removeEdgeRadio.Text = 'Uninstall Microsoft Edge completely'
+    $removeEdgeRadio.Checked = $false
+    $removeEdgeRadio.AutoSize = $true
+    $removeEdgeRadio.Font = [System.Drawing.Font]::new('Segoe UI', 8.75, [System.Drawing.FontStyle]::Bold)
+    $removeEdgeRadio.ForeColor = [System.Drawing.Color]::FromArgb(153, 27, 27)
+    $removeEdgeRadio.Margin = [System.Windows.Forms.Padding]::new(0, 1, 0, 0)
+    $removeEdgeRadio.Add_CheckedChanged({ Update-GuiPreview })
+    $modeRow.Controls.Add($removeEdgeRadio)
+    $script:Ui.BrowserRemoveEdgeRadio = $removeEdgeRadio
+
+    $contentHost = [System.Windows.Forms.Panel]::new()
+    $contentHost.Name = 'BrowserContentHost'
+    $contentHost.Dock = 'Fill'
+    $contentHost.Margin = [System.Windows.Forms.Padding]::new(0)
+    $outer.Controls.Add($contentHost, 0, 1)
+
+    $policyLayout = [System.Windows.Forms.TableLayoutPanel]::new()
+    $policyLayout.Name = 'BrowserPolicyLayout'
+    $policyLayout.Dock = 'Fill'
+    $policyLayout.ColumnCount = 1
+    $policyLayout.RowCount = 2
+    $policyLayout.Margin = [System.Windows.Forms.Padding]::new(0)
+    [void]$policyLayout.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$policyLayout.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$policyLayout.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 76))
+    $contentHost.Controls.Add($policyLayout)
+    $script:Ui.BrowserPolicyLayout = $policyLayout
 
     # Middle 2-column grid: Microsoft Edge (left) | Google Chrome (right)
     $grid = [System.Windows.Forms.TableLayoutPanel]::new()
@@ -1579,7 +1629,7 @@ function New-GuiBrowserDebloatPanel {
     [void]$grid.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 50))
     [void]$grid.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 50))
     [void]$grid.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
-    $outer.Controls.Add($grid, 0, 1)
+    $policyLayout.Controls.Add($grid, 0, 0)
 
     # --- Left card: Microsoft Edge ---
     $edgeCard = [System.Windows.Forms.TableLayoutPanel]::new()
@@ -1774,7 +1824,7 @@ function New-GuiBrowserDebloatPanel {
     [void]$dnsCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
     [void]$dnsCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 24))
     [void]$dnsCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 30))
-    $outer.Controls.Add($dnsCard, 0, 2)
+    $policyLayout.Controls.Add($dnsCard, 0, 1)
 
     $dnsHeader = [System.Windows.Forms.TableLayoutPanel]::new()
     $dnsHeader.Dock = 'Fill'
@@ -1892,14 +1942,92 @@ function New-GuiBrowserDebloatPanel {
     $dnsRow.Controls.Add($dnsUrlBox, 3, 0)
     $script:Ui.BrowserDnsCustomUrlBox = $dnsUrlBox
 
-    # Bottom blue tip banner spanning full width
+    # --- Dedicated card: Complete Microsoft Edge Removal (shown when BrowserRemoveEdgeRadio is checked) ---
+    $removeEdgeCard = [System.Windows.Forms.TableLayoutPanel]::new()
+    $removeEdgeCard.Name = 'BrowserRemoveEdgeCard'
+    $removeEdgeCard.Dock = 'Fill'
+    $removeEdgeCard.Visible = $false
+    $removeEdgeCard.BackColor = [System.Drawing.Color]::FromArgb(254, 242, 242)
+    $removeEdgeCard.BorderStyle = 'FixedSingle'
+    $removeEdgeCard.Padding = [System.Windows.Forms.Padding]::new(14, 10, 14, 10)
+    $removeEdgeCard.Margin = [System.Windows.Forms.Padding]::new(0, 2, 0, 6)
+    $removeEdgeCard.ColumnCount = 1
+    $removeEdgeCard.RowCount = 5
+    [void]$removeEdgeCard.ColumnStyles.Add([System.Windows.Forms.ColumnStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    [void]$removeEdgeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 26))
+    [void]$removeEdgeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 28))
+    [void]$removeEdgeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 28))
+    [void]$removeEdgeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Absolute, 28))
+    [void]$removeEdgeCard.RowStyles.Add([System.Windows.Forms.RowStyle]::new([System.Windows.Forms.SizeType]::Percent, 100))
+    $contentHost.Controls.Add($removeEdgeCard)
+    $script:Ui.BrowserRemoveEdgeCard = $removeEdgeCard
+
+    $removeEdgeTitle = [System.Windows.Forms.Label]::new()
+    $removeEdgeTitle.Name = 'BrowserRemoveEdgeTitle'
+    $removeEdgeTitle.UseMnemonic = $false
+    $removeEdgeTitle.Text = if ($edgeInstalled) { 'Complete Microsoft Edge Removal  [Edge Detected]' } else { 'Complete Microsoft Edge Removal  [Edge Not Found]' }
+    $removeEdgeTitle.Font = [System.Drawing.Font]::new('Segoe UI', 9.5, [System.Drawing.FontStyle]::Bold)
+    $removeEdgeTitle.ForeColor = [System.Drawing.Color]::FromArgb(153, 27, 27)
+    $removeEdgeTitle.Dock = 'Fill'
+    $removeEdgeTitle.TextAlign = 'MiddleLeft'
+    $removeEdgeCard.Controls.Add($removeEdgeTitle, 0, 0)
+
+    $keepUserDataBox = [System.Windows.Forms.CheckBox]::new()
+    $keepUserDataBox.Name = 'BrowserRemoveEdgeKeepUserDataBox'
+    $keepUserDataBox.UseMnemonic = $false
+    $keepUserDataBox.Text = 'Keep Edge user data (%LOCALAPPDATA%\Microsoft\Edge - bookmarks, profiles, history)'
+    $keepUserDataBox.Checked = $false
+    $keepUserDataBox.AutoSize = $true
+    $keepUserDataBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $keepUserDataBox.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $keepUserDataBox.Add_CheckedChanged({ Update-GuiPreview })
+    $removeEdgeCard.Controls.Add($keepUserDataBox, 0, 1)
+    $script:Ui.BrowserRemoveEdgeKeepUserDataBox = $keepUserDataBox
+
+    $includeWebView2Box = [System.Windows.Forms.CheckBox]::new()
+    $includeWebView2Box.Name = 'BrowserRemoveEdgeIncludeWebView2Box'
+    $includeWebView2Box.UseMnemonic = $false
+    $includeWebView2Box.Text = 'Also remove WebView2 Runtime (NOT recommended - may break Teams, Office, Winget/GUI apps)'
+    $includeWebView2Box.Checked = $false
+    $includeWebView2Box.AutoSize = $true
+    $includeWebView2Box.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $includeWebView2Box.Font = [System.Drawing.Font]::new('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+    $includeWebView2Box.ForeColor = [System.Drawing.Color]::FromArgb(153, 27, 27)
+    $includeWebView2Box.Add_CheckedChanged({ Update-GuiPreview })
+    $removeEdgeCard.Controls.Add($includeWebView2Box, 0, 2)
+    $script:Ui.BrowserRemoveEdgeIncludeWebView2Box = $includeWebView2Box
+
+    $skipBlockBox = [System.Windows.Forms.CheckBox]::new()
+    $skipBlockBox.Name = 'BrowserRemoveEdgeSkipBlockBox'
+    $skipBlockBox.UseMnemonic = $false
+    $skipBlockBox.Text = 'Do not block Edge reinstall via Windows Update / EdgeUpdate registry policies'
+    $skipBlockBox.Checked = $false
+    $skipBlockBox.AutoSize = $true
+    $skipBlockBox.Anchor = [System.Windows.Forms.AnchorStyles]'Left'
+    $skipBlockBox.ForeColor = [System.Drawing.Color]::FromArgb(30, 41, 59)
+    $skipBlockBox.Add_CheckedChanged({ Update-GuiPreview })
+    $removeEdgeCard.Controls.Add($skipBlockBox, 0, 3)
+    $script:Ui.BrowserRemoveEdgeSkipBlockBox = $skipBlockBox
+
+    $removeEdgeDetails = [System.Windows.Forms.Label]::new()
+    $removeEdgeDetails.Name = 'BrowserRemoveEdgeDetails'
+    $removeEdgeDetails.UseMnemonic = $false
+    $removeEdgeDetails.Dock = 'Fill'
+    $removeEdgeDetails.Font = [System.Drawing.Font]::new('Segoe UI', 8.5)
+    $removeEdgeDetails.ForeColor = [System.Drawing.Color]::FromArgb(127, 29, 29)
+    $removeEdgeDetails.Padding = [System.Windows.Forms.Padding]::new(0, 6, 0, 0)
+    $removeEdgeDetails.Text = "Steps performed: (1) Stop msedge & MicrosoftEdgeUpdate  (2) Run Edge setup.exe --force-uninstall  (3) Remove Edge Appx & provisioned packages  (4) Remove EdgeUpdate services, scheduled tasks & block reinstall  (5) Clean leftover folders, shortcuts & uninstall keys. WebView2 is preserved by default unless checked above."
+    $removeEdgeCard.Controls.Add($removeEdgeDetails, 0, 4)
+
+    # Bottom tip banner spanning full width
     $infoCard = [System.Windows.Forms.Panel]::new()
     $infoCard.Name = 'BrowserInfoCard'
     $infoCard.Dock = 'Fill'
     $infoCard.BackColor = [System.Drawing.Color]::FromArgb(239, 246, 255)
     $infoCard.BorderStyle = 'FixedSingle'
     $infoCard.Padding = [System.Windows.Forms.Padding]::new(10, 5, 10, 5)
-    $outer.Controls.Add($infoCard, 0, 3)
+    $outer.Controls.Add($infoCard, 0, 2)
+    $script:Ui.BrowserInfoCard = $infoCard
 
     $infoLbl = [System.Windows.Forms.Label]::new()
     $infoLbl.Name = 'BrowserInfoHint'
@@ -1909,6 +2037,7 @@ function New-GuiBrowserDebloatPanel {
     $infoLbl.ForeColor = [System.Drawing.Color]::FromArgb(30, 58, 138)
     $infoLbl.Text = "Uses official per-user HKCU policies (no Admin required; never touches bookmarks, passwords, or extensions). Supports optional Secure DNS (DoH) via Cloudflare, Google, Quad9, AdGuard, NextDNS, OpenDNS, or custom URL. Restart Edge/Chrome or reload edge://policy & chrome://policy."
     $infoCard.Controls.Add($infoLbl)
+    $script:Ui.BrowserInfoHint = $infoLbl
 
     Update-GuiBrowserDnsControls
 
